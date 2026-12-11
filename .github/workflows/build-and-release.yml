@@ -12,6 +12,8 @@ name: Build and release
 #   tempo-dg645_<version>_amd64.deb      Debian / Ubuntu package
 #   PKGBUILD                             Arch Linux package recipe (makepkg -si)
 #   Tempo-Quick-Reference.pdf            two-sided quick reference card for new users
+#   Tempo-Reference.md                   complete reference: every window, control, setting, DG645 command, type and
+#                                        member, generated from the source by tools/reference/generate.py
 # Branch pushes are not built on their own: a branch with a pull request is built once for the pull request
 # rather than twice (once for the push and again for the pull request), which halves the build minutes.
 on:
@@ -191,9 +193,39 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  reference:
+    name: Reference
+    # Generated on every build so a change that breaks the generator shows up in the pull request, not at release time.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: tools/reference/requirements.txt
+
+      - name: Generate the reference
+        run: |
+          set -euo pipefail
+          pip install -r tools/reference/requirements.txt
+          python3 tools/reference/generate.py --out dist/Tempo-Reference.md \
+            --link-base "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/v${VERSION}/" \
+            --version "${VERSION}" --commit "${GITHUB_SHA}"
+
+      - name: Upload the reference
+        uses: actions/upload-artifact@v7
+        with:
+          name: reference
+          path: dist/Tempo-Reference.md
+          if-no-files-found: error
+
   release:
     name: Publish GitHub Release
-    needs: [windows, linux]
+    needs: [windows, linux, reference]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -212,6 +244,12 @@ jobs:
           name: linux
           path: dist
 
+      - name: Download the reference
+        uses: actions/download-artifact@v8
+        with:
+          name: reference
+          path: dist
+
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -219,7 +257,7 @@ jobs:
           set -euo pipefail
           cd dist
           chmod +x Tempo-linux-x64 Tempo-Portable-linux-x64
-          sha256sum Tempo-linux-x64 Tempo-Portable-linux-x64 Tempo.exe Tempo-Portable.exe Tempo-*.tar.gz tempo-dg645_* PKGBUILD Tempo-Quick-Reference.pdf > SHA256SUMS.txt
+          sha256sum Tempo-linux-x64 Tempo-Portable-linux-x64 Tempo.exe Tempo-Portable.exe Tempo-*.tar.gz tempo-dg645_* PKGBUILD Tempo-Quick-Reference.pdf Tempo-Reference.md > SHA256SUMS.txt
           cat SHA256SUMS.txt
           cat > notes.md <<NOTES
           | Download | For |
@@ -231,12 +269,13 @@ jobs:
           | **Tempo-${VERSION}-linux-x64.tar.gz** | Any x86-64 Linux desktop: unpack, then \`./install.sh\` or run \`./tempo-dg645\` |
           | **Tempo-linux-x64** / **Tempo-Portable-linux-x64** | The bare Linux program (\`chmod +x\` after downloading). |
           | **Tempo-Quick-Reference.pdf** | Two-sided quick reference card for new users (print double-sided). |
+          | **Tempo-Reference.md** | Complete reference for this release: every window, control, setting, DG645 command and code member. |
 
           SHA256SUMS.txt lists the checksum of every file.
           NOTES
           gh release create "v${VERSION}" Tempo.exe Tempo-Portable.exe Tempo-linux-x64 Tempo-Portable-linux-x64 \
             "Tempo-${VERSION}-linux-x64.tar.gz" "tempo-dg645_${VERSION}_amd64.deb" PKGBUILD \
-            Tempo-Quick-Reference.pdf SHA256SUMS.txt \
+            Tempo-Quick-Reference.pdf Tempo-Reference.md SHA256SUMS.txt \
             --repo "${GITHUB_REPOSITORY}" \
             --target "${GITHUB_SHA}" \
             --title "Tempo ${VERSION}" \

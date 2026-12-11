@@ -17,3 +17,7 @@ TestResults/
 # OS
 Thumbs.db
 .DS_Store
+
+# The generated reference (tools/reference/generate.py); every release attaches a fresh copy
+docs/REFERENCE.md
+__pycache__/
