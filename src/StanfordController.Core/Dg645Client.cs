@@ -678,11 +678,19 @@ public sealed class Dg645Client(IDg645Transport transport) : IAsyncDisposable
         }
 
         // Re-reference every channel to T0 first so the new links can never form a temporary cycle
-        // with the instrument's current ones (which it would reject as an illegal link).
+        // with the instrument's current ones (which it would reject as an illegal link). Each channel keeps the time it
+        // has now, so a channel still linked to it with a negative delay (C = A - 100 ns) is not pushed before T0,
+        // which the instrument would reject as an illegal delay.
         progress?.Report("Delays");
+        var current = new Dictionary<Dg645Channel, (Dg645Channel Reference, double Seconds)>();
+        foreach (var channel in Dg645Names.DelayChannels)
+        {
+            current[channel] = await GetDelayAsync(channel, ct).ConfigureAwait(false);
+        }
+
         foreach (var delay in settings.Delays)
         {
-            await SetDelayAsync(delay.Channel, Dg645Channel.T0, 0, ct).ConfigureAwait(false);
+            await SetDelayAsync(delay.Channel, Dg645Channel.T0, TimeFromT0(delay.Channel, current) ?? 0, ct).ConfigureAwait(false);
         }
 
         foreach (var delay in OrderByReference(settings.Delays))
@@ -714,6 +722,25 @@ public sealed class Dg645Client(IDg645Transport transport) : IAsyncDisposable
         {
             // Not on this firmware; the client has logged it once.
         }
+    }
+
+    /// <summary>A channel's time from T0 through its chain of references, or null if the references form a loop.</summary>
+    internal static double? TimeFromT0(Dg645Channel channel, IReadOnlyDictionary<Dg645Channel, (Dg645Channel Reference, double Seconds)> delays)
+    {
+        var seconds = 0.0;
+        var visited = new HashSet<Dg645Channel>();
+        while (channel is not (Dg645Channel.T0 or Dg645Channel.T1))
+        {
+            if (!visited.Add(channel) || !delays.TryGetValue(channel, out var delay))
+            {
+                return null;
+            }
+
+            seconds += delay.Seconds;
+            channel = delay.Reference;
+        }
+
+        return Math.Max(0, seconds);
     }
 
     /// <summary>Orders delays so each channel's reference is set before the channel itself.</summary>
