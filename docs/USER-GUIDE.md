@@ -12,7 +12,7 @@ Quick links: [Getting started](#getting-started) · [Configurations and saved se
 
 ### Which download
 
-Every release on the GitHub releases page has these files:
+Every release on the releases page (**Help ▸ Releases and change history**) has these files:
 
 | File | Use it for |
 | --- | --- |
@@ -23,9 +23,10 @@ Every release on the GitHub releases page has these files:
 | `Tempo-<version>-linux-x64.tar.gz` | Any 64-bit Linux desktop: the program, a menu entry and an install script. |
 | `Tempo-linux-x64`, `Tempo-Portable-linux-x64` | The bare Linux program, normal and portable. |
 | `Tempo-Quick-Reference.pdf` | The quick reference card, to print. |
+| `Tempo-Reference.md` | A complete list of every window, button, setting and instrument command, for looking things up. |
 | `SHA256SUMS.txt` | Checksums, to confirm a download is complete and unaltered. |
 
-Nothing else needs installing: the .NET runtime, the user interface library and the fonts are inside the program file.
+Nothing else needs installing: everything Tempo needs is inside the program file.
 
 ### Installing
 
@@ -33,11 +34,11 @@ Nothing else needs installing: the .NET runtime, the user interface library and 
 
 **Debian or Ubuntu.** `sudo apt install ./tempo-dg645_<version>_amd64.deb`, then start Tempo from the applications menu or run `tempo-dg645`.
 
-**Arch Linux.** Put the `PKGBUILD` in an empty folder and run `makepkg -si`. It downloads the release tarball, checks its checksum and installs Tempo as the `tempo-dg645-bin` package.
+**Arch Linux.** Put the `PKGBUILD` in an empty folder and run `makepkg -si`, then start Tempo from the applications menu.
 
 **Other Linux.** Unpack the tarball and run `./install.sh` (for yourself, in `~/.local`) or `sudo ./install.sh --system` (for everyone, in `/usr/local`). You can also run `./tempo-dg645` straight from the folder. If you download a bare program file instead, make it executable first with `chmod +x Tempo-linux-x64`.
 
-Tempo on Linux needs an X11 or XWayland desktop session, which every desktop distribution provides.
+Tempo on Linux runs on any normal graphical desktop.
 
 
 ### First connection
@@ -109,13 +110,13 @@ Select an instrument, then use the **Instrument** menu or right-click it:
 
 ### Finding instruments on the network
 
-**Instrument ▸ Find on network…** (Ctrl+F) lists this computer's IPv4 networks. **Scan** looks for anything answering on the port shown (5025) and asks each answer for its identity (`*IDN?`). To keep the scan quick, a network of more than 1,022 addresses is narrowed to the 254 around this computer's own address.
+**Instrument ▸ Find on network…** (Ctrl+F) lists the networks this computer is on. **Scan** looks for instruments answering on the port shown (5025, the DG645's usual port) and lists what each one is. On a very large network, Tempo searches only the 254 addresses nearest this computer's own, to keep the scan quick.
 
 To check one address instead, type it under **One address** and press **Check**. This is the way to reach an instrument on another subnet, or one connected directly to the computer.
 
 Select a result and choose **Add selected…** (or double-click it) to open the instrument editor with the address filled in. If the address is already saved, Tempo selects that instrument instead.
 
-The scan finds nothing if a firewall blocks outgoing connections on port 5025, if the instrument's bare-socket interface is turned off, or if the instrument is on a network this computer is not directly attached to.
+The scan finds nothing if a firewall blocks port 5025, if the instrument's network connection for programs (its *bare socket*, see [Interfaces](#interfaces)) is turned off, or if the instrument is on a different network from this computer.
 
 ## Configurations and saved setups
 
@@ -137,7 +138,7 @@ Tempo always has one configuration open; its name is in the title bar and at the
 | Save setups (Ctrl+S) | Saves the complete setup of every connected instrument into the open configuration. |
 | Import instruments… | Adds the instruments from another configuration file to this one. |
 
-Configuration files end in `.tempo` and contain plain JSON, so they can be kept with your experiment notes, put under version control, or copied to another computer.
+Configuration files end in `.tempo`. They can be kept with your experiment notes, backed up, emailed, or copied to another computer.
 
 A good way to work is one configuration per experiment or lab, such as *Laser lab.tempo* or *Beamline 7.tempo*.
 
@@ -152,7 +153,7 @@ Tempo reads every setting back from the instrument, so what is saved is exactly 
 
 ### Putting a saved setup back
 
-**Restore saved…** (Ctrl+R) first reads the instrument and lists each setting that restoring would change, with its value now and in the saved setup; press **Restore** to go ahead. It then writes the saved setup to the instrument and reads every page back. If the instrument already matches the saved setup, Tempo says so and changes nothing. Tempo applies the settings in an order that avoids temporary conflicts between linked channels, so the instrument ends up with exactly the saved setup.
+**Restore saved…** (Ctrl+R) first reads the instrument and lists each setting that restoring would change, with its value now and in the saved setup; press **Restore** to go ahead. It then writes the saved setup to the instrument and reads every page back. If the instrument already matches the saved setup, Tempo says so and changes nothing. Channels that follow one another are set in the right order, so the instrument always ends up with exactly the saved setup.
 
 ### When an instrument connects
 
@@ -199,7 +200,7 @@ The [Setups](#setups) page can also export a single instrument's setup to a `.dg
 
 Double-click an instrument, press **Connect** or press Ctrl+K. Tempo:
 
-1. opens a TCP connection to the instrument (port 5025),
+1. connects to the instrument over the network,
 2. asks it to identify itself and clears any old errors,
 3. reads every setting and fills in all the pages,
 4. starts the [heartbeat](#heartbeat-and-alerts), which checks the instrument every second,
@@ -215,7 +216,7 @@ Several instruments can be connected at the same time; select one in the list to
 
 ### Heartbeat and alerts
 
-While an instrument is connected, Tempo checks it every second by reading its status register. This is the **heartbeat**. Each reply shows the connection is alive and carries the instrument's fault flags. The header shows how long the last reply took (for example *Connected 4 ms*); hover over it for the time of the last reply.
+While an instrument is connected, Tempo checks it every second. This is the **heartbeat**. Each reply shows the connection is alive and reports any faults on the instrument. The header shows how long the last reply took (for example *Connected 4 ms*); hover over it for the time of the last reply.
 
 ![The connection states: Connected; Not responding after a missed reply, which clears when the instrument answers again; and Connection lost after three missed replies or when the connection closes, from which Reconnect returns to Connected.](images/heartbeat.png)
 
@@ -225,15 +226,15 @@ When something is wrong, an **alert** appears in the bar across the top of the w
 | --- | --- | --- |
 | **Not responding** (amber) | The instrument missed a heartbeat. Its dot turns amber and the header shows how long it has been silent. | Usually nothing: the alert clears by itself as soon as the instrument answers again. Check that it is switched on and its network cable is in. |
 | **Connection lost** (red) | The instrument missed three heartbeats in a row (about 10 seconds with the default reply timeout), or the connection was closed. Its dot turns red. | Check power and cabling, then press **Reconnect** in the alert. Reconnecting clears the alert. |
-| **Timebase PLL unlocked** (red) | The DG645 reports its 100 MHz phase-locked loop came unlocked (*PLL_UNLOCK*), so timing may have been wrong. | Check the timebase, and the external 10 MHz reference if one is used. |
-| **Rubidium timebase unlocked** (red) | An optional rubidium timebase reports it is unlocked (*RB_UNLOCK*). | Wait for it to lock after power-on (several minutes); if it persists, check the instrument. |
+| **Timebase PLL unlocked** (red) | The DG645 reports that its internal 100 MHz clock lost lock, so timing may have been wrong. | Check the timebase, and the external 10 MHz reference if one is used. |
+| **Rubidium timebase unlocked** (red) | An optional rubidium timebase reports it is not locked. | Wait for it to lock after power-on (several minutes); if it persists, check the instrument. |
 | **Timebase changed** (red) | The timebase in use changed, for example from *External reference* to *Internal crystal*. Checked every 10 seconds. | An external reference may have been unplugged or lost. |
 
 A problem that happens again updates its alert (*3 times since 14:03:12, last at 14:05:40*) instead of adding another. **Show** selects the instrument. When an alert appears, the window asks for attention (on Windows, its taskbar button flashes if another program is in front) and, on Windows, plays the system alert sound; **View ▸ Alert sound** turns the sound off. Every alert is also recorded in the [audit trail](#audit-trail), as is the time the instrument answered again.
 
 ### Connecting the instrument directly
 
-With an Ethernet cable straight from the computer to the DG645 and no network in between, neither end gets an address from DHCP. If **Auto-IP** is enabled on the instrument (see [Interfaces](#interfaces)), both pick a link-local address in `169.254.x.x` after a minute or so. Read the address from the DG645's front-panel network settings and enter it in the instrument editor, or under **One address** in the **Find on network** window. (A scan does not help here: the link-local network has 65,536 addresses, so Tempo scans only the 254 around the computer's own.)
+With an Ethernet cable straight from the computer to the DG645 and no network in between, neither end gets an address from DHCP. If **Auto-IP** is enabled on the instrument (see [Interfaces](#interfaces)), both pick a link-local address in `169.254.x.x` after a minute or so. Read the address from the DG645's front-panel network settings and enter it in the instrument editor, or under **One address** in the **Find on network** window. A scan is unlikely to find it, because these addresses are spread too widely to search.
 
 ## Entering values
 
@@ -291,7 +292,7 @@ Pairs of channels make the four front-panel output pulses:
 
 The coloured bar beside each channel shows which output it belongs to; the **Pulse** column says whether the channel starts or ends it. Delays run from 0 to 2000 s, in steps as fine as 5 ps.
 
-To set a delay, type it in **Delay** and press Enter. To make a channel follow another, choose its **Reference**; the delay value stays the same, so its time from T0 changes. The up and down buttons move a delay by its **Step size** (the instrument's `SPDL` step).
+To set a delay, type it in **Delay** and press Enter. To make a channel follow another, choose its **Reference**; the delay value stays the same, so its time from T0 changes. The up and down buttons move a delay by its **Step size**.
 
 **Example: a 2.5 µs pulse on AB, starting 1 µs after T0.** Set A to reference T0 with delay `1 us`, and B to reference A with delay `2.5 us`. B then fires 3.5 µs after T0, and because B follows A, moving A moves the whole pulse and keeps its width.
 
@@ -307,7 +308,7 @@ Labels belong to the instrument, not to its setup: they are written to the open 
 
 The **Pulses** table under the channel delays sets each output by when its pulse starts and how long it lasts, which is often simpler than working out two channel delays. Type a **Start** (from T0) or a **Width** and press Enter; **End** shows where the pulse then finishes.
 
-Tempo sets the two channels for you: the end channel (B, D, F or H) follows the start channel by the width, and the start channel keeps its reference and gets the delay that puts it at the start time. Typing a new start moves the whole pulse and keeps its width; typing a new width keeps the start. If the start channel's reference itself follows the end channel, Tempo references it to T0 instead, so the two can never form a loop. The **Channel delays** table above shows the result, and a note beside a pulse says when its end channel does not yet follow its start.
+Tempo sets the two channels for you: the end channel (B, D, F or H) follows the start channel by the width, and the start channel keeps its reference and gets the delay that puts it at the start time. Typing a new start moves the whole pulse and keeps its width; typing a new width keeps the start. If the start channel was following the end channel, Tempo makes it follow T0 instead, because a channel cannot follow one that follows it. The **Channel delays** table above shows the result, and a note beside a pulse says when its end channel does not yet follow its start.
 
 **Example:** to make AB a 2.5 µs pulse starting 1 µs after T0, type `1 us` in AB's **Start** and `2.5 us` in its **Width**. Tempo sets A to T0 + 1 µs and B to A + 2.5 µs.
 
@@ -368,14 +369,14 @@ The source decides what starts each delay cycle:
 
 ### Single shot and arming
 
-The trigger button on the command bar, the button under **Single shot** on this page and Ctrl+T all send `*TRG`. They are available only when the source is a single-shot mode, and what they do depends on which:
+The trigger button on the command bar, the button under **Single shot** on this page and Ctrl+T all do the same thing. They are available only when the source is a single-shot mode, and what they do depends on which:
 
 - **Single shot.** The button reads **Trigger** (**Trigger now** on this page) and starts one delay cycle straight away.
 - **Single shot, external rising** or **falling.** The button reads **Arm**. Arming tells the DG645 to start one delay cycle on the next edge at its trigger input. While it waits, the button reads **Ready** in green, and the status bar shows **Ready** beside the trigger source, so it is visible from every page. When the edge arrives, the button goes back to **Arm** for the next shot. Clicking **Ready** arms the instrument again.
 
 ![Arming a single shot: pressing Arm turns the button into a green Ready; an edge at the trigger input then runs one delay cycle, and the button shows Arm again.](images/arming.png)
 
-Tempo notices the shot with the [heartbeat](#heartbeat-and-alerts), which reads the instrument's status register every second, so **Ready** can stay on for up to a second afterwards. Choosing another trigger source, resetting the instrument, recalling or restoring a setup, or disconnecting clears **Ready**. If the instrument is armed from its front panel, Tempo cannot tell, and the button stays at **Arm**.
+Tempo notices the shot with the [heartbeat](#heartbeat-and-alerts), which checks the instrument every second, so **Ready** can stay on for up to a second afterwards. Choosing another trigger source, resetting the instrument, recalling or restoring a setup, or disconnecting clears **Ready**. If the instrument is armed from its front panel, Tempo cannot tell, and the button stays at **Arm**.
 
 ### Advanced triggering
 
@@ -426,7 +427,7 @@ The Setups page gathers every way of keeping and restoring settings:
 - **Saved setup on this computer**: when the setup was last saved in the configuration, with **Save setup** and **Restore saved setup…** (see [Configurations and saved setups](#configurations-and-saved-setups)).
 - **Setup files**: export this instrument's setup to a `.dg645.json` file, or import one and apply it. **Instrument ▸ Export setup to file…** and **Import setup from file…** do the same. Before applying, Tempo lists each setting the file would change, with its value now and in the file.
 - **Instrument memory**: the DG645 stores nine setups in its own memory. **Save current to** a location 1 to 9, or **Recall** one; location 0 recalls the factory defaults. These setups stay in the instrument and can also be recalled from its front panel.
-- **Reset to defaults…** returns the instrument to its default settings (`*RST`).
+- **Reset to defaults…** returns the instrument to its factory default settings.
 
 Recall, import and reset ask before replacing the current settings, and all three can be undone afterwards with **Edit ▸ Undo** (Ctrl+Z). Tempo cannot read what an instrument memory location holds without recalling it, so recalling shows no list of changes; undo it if it was not what you wanted.
 
@@ -468,7 +469,7 @@ The Terminal sends any DG645 command directly and shows the reply, for anything 
 
 - Type a command and press Enter. Queries end in `?`, for example `DLAY?2` (channel A's delay) or `TRAT?` (the trigger rate). Several commands can go on one line, separated by `;`.
 - The Up and Down arrow keys recall earlier commands.
-- With **Check for errors** ticked, Tempo asks the instrument for errors (`LERR?`) after each command and shows any it reports.
+- With **Check for errors** ticked, Tempo asks the instrument after each command whether it reported an error, and shows any it did.
 
 The **Command reference** beside it lists every DG645 command with its syntax and meaning; type in the search box to filter it, and double-click a command to put its example in the input line. In the syntax, *c* is a channel number (0 T0, 1 T1, 2 A … 9 H) and *b* an output number (0 T0, 1 AB, 2 CD, 3 EF, 4 GH). The full reference is also in [DG645-Command-Reference.md](DG645-Command-Reference.md).
 
@@ -491,7 +492,7 @@ Instruments that are not connected are not listed; the line at the top says how 
 
 The log under the pages records every command sent (→), reply received (←), error (✕) and connection event, with the time to the millisecond. Untick **Commands and replies** to show only connection events and errors. **Copy** puts the whole log on the clipboard and **Save…** writes it to a text file, which is the most useful thing to include when reporting a problem. **Clear** empties the log on screen.
 
-Show or hide the log with the **Log** check box, **View ▸ Communication log** or Ctrl+L. The heartbeat's status register reads are not logged, to keep the log readable; only a missed reply is.
+Show or hide the log with the **Log** check box, **View ▸ Communication log** or Ctrl+L. The heartbeat's once-a-second checks are not logged, to keep the log readable; only a missed reply is.
 
 ## Audit trail
 
@@ -540,17 +541,19 @@ If the folder cannot be written, for example because the network share is offlin
 
 ### Checking that records have not been altered
 
-Each record ends with a digital signature covering the record and the signature of the record before it in the same file. Tempo signs with a key of its own, created the first time it runs for each user on each computer and kept in the [data folder](#files-and-folders) (`audit-signing.key`), encrypted with your Windows login on Windows and readable only by you on Linux. The matching public key is written into the audit trail file as a *Signing key* record, so **Check integrity** works on any computer that can read the folder. The bottom of the audit trail window shows the fingerprint of this computer's key, such as *Signing key 3F9A 0C21 77B4 E5D8*.
+Tempo signs every record as it writes it, with a key that only Tempo holds. Each record's signature also covers the record before it, so changing, adding or removing a record breaks the signatures from that point on.
 
-**Check integrity** checks every signature for the month on show and reports the first line where a record was changed, or where a record was added or removed before it. Because only Tempo holds the key, a record edited in a spreadsheet or text editor cannot be re-signed to hide the edit. The check also reports which keys signed each file; a key you do not recognise means the records were signed somewhere else.
+**Check integrity** in the audit trail window checks the month on show and reports the first line where a record was changed, or where a record was added or removed before it. It works on any computer that can open the folder. A record edited in a spreadsheet or text editor cannot be signed again to hide the edit.
 
-Files written by releases before records were signed end each record with a hash instead. They are still checked, and the result says they are not signed: a hash can be recomputed by anyone, so on its own it shows accidental changes but not deliberate ones. An unsigned record after signed ones in the same file is reported as a change.
+Each computer's key has a short fingerprint, shown at the bottom of the audit trail window (for example *Signing key 3F9A 0C21 77B4 E5D8*), and the check says which keys signed each file. A fingerprint you do not recognise means the records were signed on another computer, or by someone else's copy of Tempo. Tempo creates the key the first time it runs and keeps it in the [data folder](#files-and-folders) as `audit-signing.key`, protected by your login; keep that file private.
 
-What signing cannot do: it cannot stop the latest records being deleted from the end of a file, or a whole file being deleted, and someone with full control of the computer and the skill to extract the key from it could still sign altered records. Keep the audit trail in a backed-up folder where only authorised people can delete files.
+Records written by releases of Tempo before signing was added still check, and the result says they are not signed, which means they are protected against accidental changes but not deliberate ones.
+
+What the check cannot catch: the latest records being deleted from the end of a file, or a whole file being deleted. Someone with full control of the computer and the skill to extract the key could also sign altered records. Keep the audit trail in a backed-up folder where only authorised people can delete files.
 
 ## Appearance
 
-**View ▸ Theme** chooses **Light**, **Dark** or **System**, which follows your operating system's light or dark setting. Both themes meet the WCAG AA contrast guidelines, and the four output colours were chosen to stay distinguishable with the common forms of colour blindness; every coloured mark also has a text label beside it.
+**View ▸ Theme** chooses **Light**, **Dark** or **System**, which follows your computer's light or dark setting. Both themes are designed to be easy to read, the four output colours stay distinguishable for people with the common forms of colour blindness, and every coloured mark also has a text label beside it.
 
 Tempo remembers the theme, the alert sound setting, the window's size and position, whether the log is shown, and which instrument was selected.
 
@@ -569,7 +572,7 @@ Tempo remembers the theme, the alert sound setting, the window's size and positi
 | Ctrl+O | Open a configuration |
 | Ctrl+Shift+S | Save the configuration under a new name |
 | F5 | Read every setting from the instrument again |
-| Ctrl+T | Trigger a single shot, or arm a single shot on the next external edge (`*TRG`) |
+| Ctrl+T | Trigger a single shot, or arm a single shot on the next external edge |
 | Ctrl+Z | Undo the last change to the selected instrument |
 | Ctrl+Y or Ctrl+Shift+Z | Redo the last undone change |
 | Ctrl + mouse wheel | Over the timing diagram: zoom in or out around the pointer |
@@ -624,7 +627,7 @@ The program is not code-signed. In the *Windows protected your PC* box choose **
 ### Linux will not start Tempo
 
 - *Permission denied*: make the file executable with `chmod +x`.
-- Nothing appears, or an error mentions the display: Tempo needs a graphical desktop session (X11 or XWayland).
+- Nothing appears, or an error mentions the display: Tempo needs a graphical desktop; it cannot run from a text-only login or a remote terminal.
 - An error mentions a missing library: install `libx11`, `libice`, `libsm` and `fontconfig` (the `.deb` and `PKGBUILD` do this for you).
 
 ### Starting again from scratch
@@ -657,9 +660,7 @@ The data folder is:
 
 The portable program needs to be able to write beside itself. If it cannot (for example on a read-only drive), it uses the normal data folder instead and says so in the status bar.
 
-Release 1.0.14 of this program was called *Strobe*. The first time Tempo runs, it copies Strobe's configurations and preferences from `%APPDATA%\Strobe`, `~/.config/Strobe` or the portable `Strobe-data` folder into its own data folder, renaming each `.strobe` file to `.tempo`; the old folder is left as it was. Configurations you saved elsewhere keep their `.strobe` names and open as they are (**File ▸ Open configuration…** lists both kinds).
-
-Instruments saved by earlier versions (named *DG645 Controller*, in `%APPDATA%\StanfordController`) are copied into the Default configuration the first time Tempo runs.
+**Upgrading from an earlier version.** Tempo was once called *Strobe*, and before that *DG645 Controller*. The first time Tempo runs, it brings across the instruments, configurations and preferences those versions saved, and leaves the old files as they were. Configurations saved elsewhere with the old `.strobe` ending open as they are (**File ▸ Open configuration…** lists both kinds).
 
 ## Error codes
 
