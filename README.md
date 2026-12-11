@@ -70,8 +70,9 @@ A new release is built automatically every time `main` changes (see
 * **Communication log** of every command and reply, which can be copied or saved.
 * **Audit trail** for quality systems such as ISO 9001. It records every change Tempo makes, with who,
   when, which instrument (name and serial number), the setting's old and new values and an optional
-  reason. Records go in CSV files, one per computer per month, in a folder you choose. A hash chain shows
-  any record that has been altered or removed (**View ▸ Audit trail**).
+  reason. Records go in CSV files, one per computer per month, in a folder you choose. Records are digitally
+  signed with a key only Tempo holds, so a record altered or removed outside Tempo shows up in the integrity check,
+  and **Download…** saves the records on show as a tab-separated text file (**View ▸ Audit trail**).
 * **Built-in user guide**: F1 opens it at the page you are on, with diagrams in both themes.
 * **Greyed-out controls say why**: hover over one to see the reason, such as *Not connected*.
 * **Demo instrument**: a simulated DG645 for trying everything without hardware.

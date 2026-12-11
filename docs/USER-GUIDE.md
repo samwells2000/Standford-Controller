@@ -528,7 +528,9 @@ While an instrument is connected, a **Reason for changes** box appears in its he
 
 ### Viewing the audit trail
 
-**View ▸ Audit trail…** shows one month at a time, newest first. Choose an instrument to see only its records, or type in the search box to find a setting, value, user or reason. Select a record to see it in full below the list, including its details and hash. **Refresh** (F5) reads the files again; Tempo also does this whenever it records something. Ctrl+F goes to the search box.
+**View ▸ Audit trail…** shows one month at a time, newest first. Choose an instrument to see only its records, or type in the search box to find a setting, value, user or reason. Select a record to see it in full below the list, including its details and signature. **Refresh** (F5) reads the files again; Tempo also does this whenever it records something. Ctrl+F goes to the search box.
+
+**Download…** saves the records on show (the month, instrument and search you have chosen) as a tab-separated text file, oldest first, for a quality review or to attach to a report. Tempo checks the month's integrity first, and the file begins with lines starting `#` that say what was exported, when, by whom, and the result of the check, followed by a line of column headings and one record per line. The download itself is recorded in the audit trail.
 
 ### Where it is kept
 
@@ -538,7 +540,13 @@ If the folder cannot be written, for example because the network share is offlin
 
 ### Checking that records have not been altered
 
-Each record ends with a hash: a fingerprint of the record and of the record before it in the same file. **Check integrity** recomputes the chain for the month on show. It reports the first line where a record was changed, or where a record was added or removed before it. Two things it cannot catch: deleting the latest records from the end of a file, and someone recomputing every hash after editing. The files are protected against accidental change, not determined tampering, so keep them in a folder where only authorised people can delete files, and back them up.
+Each record ends with a digital signature covering the record and the signature of the record before it in the same file. Tempo signs with a key of its own, created the first time it runs for each user on each computer and kept in the [data folder](#files-and-folders) (`audit-signing.key`), encrypted with your Windows login on Windows and readable only by you on Linux. The matching public key is written into the audit trail file as a *Signing key* record, so **Check integrity** works on any computer that can read the folder. The bottom of the audit trail window shows the fingerprint of this computer's key, such as *Signing key 3F9A 0C21 77B4 E5D8*.
+
+**Check integrity** checks every signature for the month on show and reports the first line where a record was changed, or where a record was added or removed before it. Because only Tempo holds the key, a record edited in a spreadsheet or text editor cannot be re-signed to hide the edit. The check also reports which keys signed each file; a key you do not recognise means the records were signed somewhere else.
+
+Files written by releases before records were signed end each record with a hash instead. They are still checked, and the result says they are not signed: a hash can be recomputed by anyone, so on its own it shows accidental changes but not deliberate ones. An unsigned record after signed ones in the same file is reported as a change.
+
+What signing cannot do: it cannot stop the latest records being deleted from the end of a file, or a whole file being deleted, and someone with full control of the computer and the skill to extract the key from it could still sign altered records. Keep the audit trail in a backed-up folder where only authorised people can delete files.
 
 ## Appearance
 
@@ -635,6 +643,7 @@ Include the Tempo version (**Help ▸ About Tempo**), what you did, and the save
 | Preferences (`settings.json`) | The data folder |
 | Exported setups (`*.dg645.json`) | Wherever you save them |
 | Audit trail (`Tempo audit trail *.csv`) | The **Audit trail** folder in the data folder, or the folder chosen in the [audit trail](#where-it-is-kept) window |
+| Audit trail signing key (`audit-signing.key`) | The data folder. Keep it private; if it is lost, Tempo makes a new one and earlier records still check |
 
 The data folder is:
 

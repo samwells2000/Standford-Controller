@@ -38,6 +38,8 @@ public static class AuditActions
     public const string Redone = "Redone";
     public const string ScanStarted = "Delay scan started";
     public const string ScanEnded = "Delay scan ended";
+    public const string SigningKey = "Signing key";
+    public const string Exported = "Audit trail exported";
 }
 
 /// <summary>One entry in the audit trail: who did what to which instrument, when, and why.</summary>
@@ -73,20 +75,33 @@ public sealed record AuditRecord
     /// <summary>The program and version that made the record, e.g. "Tempo 1.0.21".</summary>
     public string Software { get; init; } = string.Empty;
 
-    /// <summary>SHA-256 of this record and the hash of the record before it in the same file. Set when written.</summary>
+    /// <summary>
+    /// The record's seal, set when written: its signature with the computer's <see cref="AuditSigningKey"/> (128 hex digits),
+    /// or in files from releases before records were signed, a SHA-256 hash (64 hex digits). Either covers this record and
+    /// the seal of the record before it in the same file.
+    /// </summary>
     public string? Hash { get; init; }
 }
 
 /// <summary>The result of checking one audit trail file for altered, inserted or deleted records.</summary>
-public sealed record AuditIntegrity(string File, int Records, bool IsIntact, int? FirstBadLine, string Message);
+/// <param name="SigningKeys">Fingerprints of the keys the file's records are signed with, in order.</param>
+/// <param name="UnsignedRecords">Records sealed only with a hash, by a release from before records were signed.</param>
+public sealed record AuditIntegrity(string File, int Records, bool IsIntact, int? FirstBadLine, string Message,
+    IReadOnlyList<string>? SigningKeys = null, int UnsignedRecords = 0)
+{
+    /// <summary>Every record is signed, so none can have been rewritten along with the seals after it.</summary>
+    public bool IsFullySigned => Records > 0 && UnsignedRecords == 0;
+}
 
 /// <summary>
-/// The audit trail on disk: one CSV file per computer per month, one record per line. Every record ends with a SHA-256
-/// hash of itself and of the record before it, so a record that is changed, inserted or deleted breaks the chain from
-/// that point on and <see cref="Verify"/> finds it. Files are only ever appended to, and are marked read-only between
-/// writes so they are not changed by accident. The files open in a spreadsheet.
+/// The audit trail on disk: one CSV file per computer per month, one record per line. Every record ends with a seal over
+/// itself and the seal of the record before it, so a record that is changed, inserted or deleted breaks the chain from
+/// that point on and <see cref="Verify"/> finds it. With a <paramref name="signingKey"/>, the seal is a signature that only
+/// Tempo can make, so the chain cannot be rebuilt after an edit either; the public key is recorded in the file (a
+/// "Signing key" record) so any computer can check it. Files are only ever appended to, and are marked read-only
+/// between writes so they are not changed by accident. The files open in a spreadsheet.
 /// </summary>
-public sealed class AuditTrailStore(string folder)
+public sealed class AuditTrailStore(string folder, AuditSigningKey? signingKey = null)
 {
     public const string FilePrefix = "Tempo audit trail ";
     public const string FileExtension = ".csv";
@@ -99,10 +114,16 @@ public sealed class AuditTrailStore(string folder)
     ];
 
     private const string FirstHash = "0000000000000000000000000000000000000000000000000000000000000000";
+    private const string KeyPrefix = "ECDSA P-256 public key ";
+    private const int HashLength = 64;
+    private const int SignatureLength = 128;
     private static readonly string Header = string.Join(",", Columns);
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     public string Folder { get; } = Path.GetFullPath(folder);
+
+    /// <summary>The key new records are signed with, or null to seal them with a hash only.</summary>
+    public AuditSigningKey? SigningKey { get; } = signingKey;
 
     /// <summary>e.g. "Tempo audit trail 2026-10 LABPC1.csv". Each computer writes its own file.</summary>
     public string FilePathFor(DateTimeOffset time, string computer) =>
@@ -144,6 +165,7 @@ public sealed class AuditTrailStore(string folder)
         using (var stream = OpenExclusive(path))
         {
             string previous;
+            string? fileKey = null;
             if (stream.Length == 0)
             {
                 stream.Write(Encoding.UTF8.GetPreamble());
@@ -152,8 +174,9 @@ public sealed class AuditTrailStore(string folder)
             }
             else
             {
-                var last = ReadLastLine(stream, out var endsWithNewLine);
-                previous = HashOf(last) ?? FirstHash;
+                var lines = ReadAllLines(stream, out var endsWithNewLine);
+                previous = (lines.Count > 0 ? SealOf(lines[^1]) : null) ?? FirstHash;
+                fileKey = lines.Select(KeyAnnouncedBy).LastOrDefault(k => k is not null);
                 stream.Seek(0, SeekOrigin.End);
                 if (!endsWithNewLine)
                 {
@@ -162,18 +185,33 @@ public sealed class AuditTrailStore(string folder)
                 }
             }
 
-            var body = string.Join(",", Fields(record).Select(Escape));
-            var hash = ComputeHash(previous, body);
-            Write(stream, body + "," + hash + "\r\n");
+            // The first record signed with this key in the file says which key it is, so the file can be checked anywhere.
+            if (SigningKey is { } key && fileKey != key.PublicKey)
+            {
+                previous = WriteRecord(stream, new AuditRecord
+                {
+                    Time = record.Time,
+                    User = record.User,
+                    Computer = record.Computer,
+                    Action = AuditActions.SigningKey,
+                    Details = $"{KeyPrefix}{key.PublicKey}; fingerprint {key.Fingerprint}",
+                    Software = record.Software,
+                }, previous);
+            }
+
+            var seal = WriteRecord(stream, record, previous);
             stream.Flush(flushToDisk: true);
-            written = record with { Hash = hash };
+            written = record with { Hash = seal };
         }
 
         TrySetReadOnly(path, true);
         return written;
     }
 
-    /// <summary>Reads the records in one file, skipping lines that are not complete records.</summary>
+    /// <summary>
+    /// Reads the records in one file, skipping lines that are not complete records and the "Signing key" records that
+    /// say which key the records after them are signed with (<see cref="Verify"/> uses those).
+    /// </summary>
     public static IReadOnlyList<AuditRecord> ReadFile(string path)
     {
         var records = new List<AuditRecord>();
@@ -181,6 +219,7 @@ public sealed class AuditTrailStore(string folder)
         {
             var fields = SplitCsv(line);
             if (fields.Count != Columns.Count
+                || fields[6] == AuditActions.SigningKey
                 || !DateTimeOffset.TryParseExact(fields[0], TimeFormat, Inv, DateTimeStyles.None, out var time))
             {
                 continue;
@@ -209,8 +248,10 @@ public sealed class AuditTrailStore(string folder)
     }
 
     /// <summary>
-    /// Checks that no record in the file has been changed, and none inserted or deleted before the last one, by
-    /// recomputing the chain of hashes. (Deleting records from the end of a file leaves the chain intact.)
+    /// Checks that no record in the file has been changed, and none inserted or deleted before the last one, by checking
+    /// every record's signature (or, in files from before records were signed, recomputing the chain of hashes).
+    /// Deleting records from the end of a file leaves the chain intact. An unsigned record after a signed one counts as
+    /// a change: Tempo never writes one.
     /// </summary>
     public static AuditIntegrity Verify(string path)
     {
@@ -223,6 +264,9 @@ public sealed class AuditTrailStore(string folder)
 
         var previous = FirstHash;
         var count = 0;
+        var unsigned = 0;
+        string? key = null;
+        var keys = new List<string>();
         for (var i = 1; i < lines.Count; i++)
         {
             var line = lines[i];
@@ -231,18 +275,44 @@ public sealed class AuditTrailStore(string folder)
                 continue;
             }
 
-            var hash = HashOf(line);
-            if (hash is null || ComputeHash(previous, line[..^65]) != hash)
+            var seal = SealOf(line);
+            var body = seal is null ? string.Empty : line[..^(seal.Length + 1)];
+            var intact = false;
+            if (seal?.Length == HashLength && key is null)
             {
-                return new AuditIntegrity(name, count, false, i + 1,
-                    $"{name}, line {i + 1}: this record has been changed, or a record before it has been added or removed.");
+                intact = ComputeHash(previous, body) == seal;
+                unsigned += intact ? 1 : 0;
+            }
+            else if (seal?.Length == SignatureLength)
+            {
+                var announced = KeyAnnouncedBy(line);
+                intact = (announced ?? key) is { } signer && AuditSigningKey.Verify(signer, previous + "\n" + body, seal);
+                if (intact && announced is not null && announced != key)
+                {
+                    key = announced;
+                    keys.Add(AuditSigningKey.FingerprintOf(announced));
+                }
             }
 
-            previous = hash;
+            if (!intact)
+            {
+                return new AuditIntegrity(name, count, false, i + 1,
+                    $"{name}, line {i + 1}: this record has been changed, or a record before it has been added or removed.",
+                    keys, unsigned);
+            }
+
+            previous = seal!;
             count++;
         }
 
-        return new AuditIntegrity(name, count, true, null, $"{name}: all {count} records are intact.");
+        var keyText = keys.Count == 1 ? $"key {keys[0]}" : $"keys {string.Join(", ", keys)}";
+        var message = count == 0 ? $"{name}: no records."
+            : unsigned == 0 ? $"{name}: all {count} records are intact and signed ({keyText})."
+            : unsigned == count ? $"{name}: all {count} records are intact, but they were written before records were signed, " +
+                                  "so a record rewritten together with every seal after it would not be found."
+            : $"{name}: all {count} records are intact. The first {unsigned} were written before records were signed; " +
+              $"the {count - unsigned} after them are signed ({keyText}).";
+        return new AuditIntegrity(name, count, true, null, message, keys, unsigned);
     }
 
     private static IEnumerable<string?> Fields(AuditRecord r) =>
@@ -317,12 +387,50 @@ public sealed class AuditTrailStore(string folder)
         return fields;
     }
 
+    /// <summary>Writes one record sealed to <paramref name="previous"/>; returns its seal.</summary>
+    private string WriteRecord(Stream stream, AuditRecord record, string previous)
+    {
+        var body = string.Join(",", Fields(record).Select(Escape));
+        var seal = SigningKey is { } key ? key.Sign(previous + "\n" + body) : ComputeHash(previous, body);
+        Write(stream, body + "," + seal + "\r\n");
+        return seal;
+    }
+
+    /// <summary>The public key a "Signing key" record announces, or null if the line is not one.</summary>
+    private static string? KeyAnnouncedBy(string line)
+    {
+        if (SealOf(line) is not { Length: SignatureLength } seal)
+        {
+            return null;
+        }
+
+        var fields = SplitCsv(line[..^(seal.Length + 1)]);
+        if (fields.Count != Columns.Count - 1 || fields[6] != AuditActions.SigningKey || !fields[11].StartsWith(KeyPrefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var key = fields[11][KeyPrefix.Length..];
+        var end = key.IndexOf(';');
+        return end < 0 ? key : key[..end];
+    }
+
     private static string ComputeHash(string previous, string body) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(previous + "\n" + body)));
 
-    /// <summary>The hash at the end of a record line, or null if the line does not end with one.</summary>
-    private static string? HashOf(string line) =>
-        line.Length > 65 && line[^65] == ',' && line[^64..].All(char.IsAsciiHexDigitLower) ? line[^64..] : null;
+    /// <summary>The seal (a hash or a signature) at the end of a record line, or null if the line does not end with one.</summary>
+    private static string? SealOf(string line)
+    {
+        foreach (var length in new[] { SignatureLength, HashLength })
+        {
+            if (line.Length > length + 1 && line[^(length + 1)] == ',' && line[^length..].All(char.IsAsciiHexDigitLower))
+            {
+                return line[^length..];
+            }
+        }
+
+        return null;
+    }
 
     private static string? NullIfEmpty(string value) => value.Length == 0 ? null : value;
 
@@ -335,17 +443,18 @@ public sealed class AuditTrailStore(string folder)
 
     private static void Write(Stream stream, string text) => stream.Write(Encoding.UTF8.GetBytes(text));
 
-    private static string ReadLastLine(FileStream stream, out bool endsWithNewLine)
+    /// <summary>The file's non-blank lines (header included), read through the stream that holds it open.</summary>
+    private static List<string> ReadAllLines(FileStream stream, out bool endsWithNewLine)
     {
-        var length = (int)Math.Min(stream.Length, 64 * 1024);
-        var buffer = new byte[length];
-        stream.Seek(-length, SeekOrigin.End);
-        stream.ReadExactly(buffer);
-        var text = Encoding.UTF8.GetString(buffer);
+        stream.Seek(0, SeekOrigin.Begin);
+        string text;
+        using (var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true))
+        {
+            text = reader.ReadToEnd();
+        }
+
         endsWithNewLine = text.EndsWith('\n');
-        text = text.TrimEnd('\r', '\n');
-        var start = text.LastIndexOf('\n');
-        return start < 0 ? text.TrimStart('﻿') : text[(start + 1)..];
+        return text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToList();
     }
 
     private static List<string> ReadLines(string path)
