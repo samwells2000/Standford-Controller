@@ -18,6 +18,8 @@
                     <Button Classes="tool" Content="Refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="Read the audit trail files again (F5)" />
                     <Button Classes="tool" Content="Check integrity" Command="{Binding CheckIntegrityCommand}"
                             ToolTip.Tip="Check that no record for this month has been changed, and none added or removed" />
+                    <Button Classes="tool" Content="Download…" Command="{Binding ExportCommand}"
+                            ToolTip.Tip="Save the records on show as a tab-separated text file, headed by the result of the integrity check" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBlock Text="Month" Classes="label" VerticalAlignment="Center" />
@@ -43,6 +45,8 @@
                     <Run Text="{Binding Summary}" FontWeight="SemiBold" />
                     <Run Text="  ·  " />
                     <Run Text="{Binding Folder}" />
+                    <Run Text="  ·  " />
+                    <Run Text="{Binding SigningKeyText}" />
                 </TextBlock>
             </DockPanel>
         </Border>

@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Globalization;
+using System.Text;
 using System.Windows.Input;
 using StanfordController.Core.Audit;
 using StanfordController.Presentation.Mvvm;
@@ -37,6 +39,7 @@ public sealed class AuditTrailViewModel : ObservableObject
         ChangeFolderCommand = new AsyncRelayCommand(ChangeFolderAsync);
         UseDefaultFolderCommand = new RelayCommand(() => UseFolder(null), () => !_log.UsesDefaultFolder, () => "The audit trail is already in the default folder.");
         OpenFolderCommand = new AsyncRelayCommand(() => _dialogs.OpenFolderAsync(_log.Folder));
+        ExportCommand = new AsyncRelayCommand(ExportAsync, () => _records.Count > 0, unavailableReason: () => "There are no records on show to download.");
         _log.Written += OnWritten;
         _log.PropertyChanged += OnLogPropertyChanged;
         Reload();
@@ -173,6 +176,12 @@ public sealed class AuditTrailViewModel : ObservableObject
 
     public ICommand OpenFolderCommand { get; }
 
+    /// <summary>Saves the records on show (month, instrument and search) as a tab-separated text file.</summary>
+    public ICommand ExportCommand { get; }
+
+    /// <summary>Which key this computer signs new records with, for comparing with the fingerprints the integrity check reports.</summary>
+    public string SigningKeyText => _log.SigningKey is { } key ? $"Signing key {key.Fingerprint}" : "Records are not signed";
+
     /// <summary>Stops following new records; called when the window closes.</summary>
     public void Detach()
     {
@@ -221,10 +230,15 @@ public sealed class AuditTrailViewModel : ObservableObject
             var results = _log.Store.Files().Where(f => AuditTrailStore.MonthOf(f) == month).Select(AuditTrailStore.Verify).ToList();
             var problems = results.Where(r => !r.IsIntact).ToList();
             IntegrityIsProblem = problems.Count > 0;
+            var keys = results.SelectMany(r => r.SigningKeys ?? Array.Empty<string>()).Distinct().ToList();
+            var notFullySigned = results.Where(r => r.Records > 0 && !r.IsFullySigned).ToList();
             IntegrityText = problems.Count > 0
                 ? string.Join("\n", problems.Select(p => p.Message))
                 : $"Checked {Plural(results.Count, "file")} for {month}: all {Plural(results.Sum(r => r.Records), "record")} are intact. " +
-                  "None has been changed, and none added or removed before the latest.";
+                  "None has been changed, and none added or removed before the latest." +
+                  (notFullySigned.Count > 0
+                      ? "\n" + string.Join("\n", notFullySigned.Select(r => r.Message))
+                      : keys.Count > 0 ? $" Every record is signed ({(keys.Count == 1 ? "key " : "keys ")}{string.Join(", ", keys)})." : string.Empty);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -268,6 +282,56 @@ public sealed class AuditTrailViewModel : ObservableObject
             .OrderByDescending(r => r.Time)
             .ToList();
         SelectedRecord = selected is not null && _records.Contains(selected) ? selected : null;
+        (ExportCommand as IRaiseCanExecuteChanged)?.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// Asks where to save, checks the month's integrity, then writes the records on show, oldest first, as tab-separated
+    /// text headed by what was exported, by whom, and the result of the check. The download is itself recorded.
+    /// </summary>
+    public async Task ExportAsync()
+    {
+        if (_selectedMonth is not { } month || _records.Count == 0)
+        {
+            return;
+        }
+
+        const string title = "Download the audit trail";
+        var path = await _dialogs.PickSaveFileAsync(title, $"Tempo audit trail {month}{AuditExport.FileExtension}",
+            new FileFilter("Text file, tab separated", "*" + AuditExport.FileExtension));
+        if (path is null)
+        {
+            return;
+        }
+
+        CheckIntegrity();
+        var records = _records;
+        var search = _searchText.Trim();
+        var notes = new List<string>
+        {
+            "Tempo audit trail",
+            $"Month {month}; instrument: {_selectedInstrument}; search: {(search.Length == 0 ? "none" : search)}; {Plural(records.Count, "record")}",
+            $"Exported {DateTimeOffset.Now.ToString(AuditTrailStore.TimeFormat, CultureInfo.InvariantCulture)} by {AuditLog.CurrentUser} on {AuditLog.CurrentComputer} with {_log.Software}",
+            $"Integrity check: {(IntegrityIsProblem ? "FAILED" : "passed")}",
+        };
+        notes.AddRange((IntegrityText ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        notes.Add(_log.SigningKey is { } key ? $"This computer signs records with key {key.Fingerprint}" : "This computer does not sign records");
+
+        try
+        {
+            await File.WriteAllTextAsync(path, AuditExport.ToTabSeparated(records, notes), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await _dialogs.ShowErrorAsync(title, $"The file could not be saved: {ex.Message}");
+            return;
+        }
+
+        _log.Record(new AuditRecord
+        {
+            Action = AuditActions.Exported,
+            Details = $"{Plural(records.Count, "record")} for {month} saved to {path}",
+        });
     }
 
     private static bool Matches(AuditRecord record, string text) =>

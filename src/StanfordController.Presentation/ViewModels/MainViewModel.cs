@@ -45,7 +45,8 @@ public sealed class MainViewModel : ObservableObject
         _store = new ConfigurationStore(_defaultConfigurationPath);
         _dialogs = dialogs;
         _settingsStore = settingsStore;
-        Audit = new AuditLog(Path.Combine(Path.GetDirectoryName(_defaultConfigurationPath) ?? ".", "Audit trail"), $"{AppName} {Help.AppInfo.Version}");
+        var dataDirectory = Path.GetDirectoryName(_defaultConfigurationPath) ?? ".";
+        Audit = new AuditLog(Path.Combine(dataDirectory, "Audit trail"), $"{AppName} {Help.AppInfo.Version}", LoadSigningKey(dataDirectory));
         Alerts.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasAlerts));
         ChannelOverview = new ChannelOverviewViewModel(Instruments, item => SelectedInstrument = item);
         Instruments.CollectionChanged += (_, _) =>
@@ -1034,6 +1035,22 @@ public sealed class MainViewModel : ObservableObject
     }
 
     private static string Plural(int count, string noun) => $"{count} {noun}{(count == 1 ? "" : "s")}";
+
+    /// <summary>
+    /// This user's audit trail signing key, kept in the data folder beside the configurations. If it cannot be read or
+    /// saved there, a key for this session only: records are still signed, and each file says which key signed it.
+    /// </summary>
+    private static AuditSigningKey LoadSigningKey(string dataDirectory)
+    {
+        try
+        {
+            return AuditSigningKey.LoadOrCreate(Path.Combine(dataDirectory, AuditSigningKey.DefaultFileName));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            return AuditSigningKey.Create();
+        }
+    }
 
     private static StringComparison PathComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 

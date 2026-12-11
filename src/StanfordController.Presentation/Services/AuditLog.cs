@@ -17,17 +17,20 @@ public sealed class AuditLog : ObservableObject
     private readonly List<AuditRecord> _pending = [];
     private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
     private readonly Timer _retry;
+    private readonly AuditSigningKey? _signingKey;
     private AuditTrailStore _store;
     private Task _writer = Task.CompletedTask;
     private bool _writing;
     private string? _problem;
     private int _pendingCount;
 
-    public AuditLog(string defaultFolder, string software)
+    /// <param name="signingKey">The key records are signed with, so they cannot be altered outside Tempo unnoticed; null to seal them with a hash only.</param>
+    public AuditLog(string defaultFolder, string software, AuditSigningKey? signingKey = null)
     {
         DefaultFolder = Path.GetFullPath(defaultFolder);
         Software = software;
-        _store = new AuditTrailStore(DefaultFolder);
+        _signingKey = signingKey;
+        _store = new AuditTrailStore(DefaultFolder, signingKey);
         _retry = new Timer(_ => Kick());
     }
 
@@ -40,6 +43,9 @@ public sealed class AuditLog : ObservableObject
         : Environment.UserName;
 
     public static string CurrentComputer { get; } = Environment.MachineName;
+
+    /// <summary>The key this computer signs records with, or null if they are sealed with a hash only.</summary>
+    public AuditSigningKey? SigningKey => _signingKey;
 
     /// <summary>"Tempo 1.0.21": the program recorded with each change.</summary>
     public string Software { get; }
@@ -98,7 +104,7 @@ public sealed class AuditLog : ObservableObject
     {
         lock (_sync)
         {
-            _store = new AuditTrailStore(string.IsNullOrWhiteSpace(folder) ? DefaultFolder : folder);
+            _store = new AuditTrailStore(string.IsNullOrWhiteSpace(folder) ? DefaultFolder : folder, _signingKey);
         }
 
         OnPropertyChanged(nameof(Folder));
@@ -176,7 +182,7 @@ public sealed class AuditLog : ObservableObject
         {
             lock (_sync)
             {
-                _store = new AuditTrailStore(DefaultFolder);
+                _store = new AuditTrailStore(DefaultFolder, _signingKey);
             }
 
             left = await FlushAsync().ConfigureAwait(false);
