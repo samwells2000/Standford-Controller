@@ -39,7 +39,7 @@ public sealed class AuditTrailViewModel : ObservableObject
         ChangeFolderCommand = new AsyncRelayCommand(ChangeFolderAsync);
         UseDefaultFolderCommand = new RelayCommand(() => UseFolder(null), () => !_log.UsesDefaultFolder, () => "The audit trail is already in the default folder.");
         OpenFolderCommand = new AsyncRelayCommand(() => _dialogs.OpenFolderAsync(_log.Folder));
-        ExportCommand = new AsyncRelayCommand(ExportAsync, () => _records.Count > 0, () => "There are no records on show to download.");
+        ExportCommand = new AsyncRelayCommand(ExportAsync, () => _records.Count > 0, unavailableReason: () => "There are no records on show to download.");
         _log.Written += OnWritten;
         _log.PropertyChanged += OnLogPropertyChanged;
         Reload();

@@ -84,6 +84,7 @@ public sealed record AuditRecord
 }
 
 /// <summary>The result of checking one audit trail file for altered, inserted or deleted records.</summary>
+/// <param name="Records">The records checked, not counting the "Signing key" records that say which key signed them.</param>
 /// <param name="SigningKeys">Fingerprints of the keys the file's records are signed with, in order.</param>
 /// <param name="UnsignedRecords">Records sealed only with a hash, by a release from before records were signed.</param>
 public sealed record AuditIntegrity(string File, int Records, bool IsIntact, int? FirstBadLine, string Message,
@@ -278,6 +279,7 @@ public sealed class AuditTrailStore(string folder, AuditSigningKey? signingKey =
             var seal = SealOf(line);
             var body = seal is null ? string.Empty : line[..^(seal.Length + 1)];
             var intact = false;
+            string? announced = null;
             if (seal?.Length == HashLength && key is null)
             {
                 intact = ComputeHash(previous, body) == seal;
@@ -285,7 +287,7 @@ public sealed class AuditTrailStore(string folder, AuditSigningKey? signingKey =
             }
             else if (seal?.Length == SignatureLength)
             {
-                var announced = KeyAnnouncedBy(line);
+                announced = KeyAnnouncedBy(line);
                 intact = (announced ?? key) is { } signer && AuditSigningKey.Verify(signer, previous + "\n" + body, seal);
                 if (intact && announced is not null && announced != key)
                 {
@@ -302,7 +304,7 @@ public sealed class AuditTrailStore(string folder, AuditSigningKey? signingKey =
             }
 
             previous = seal!;
-            count++;
+            count += announced is null ? 1 : 0; // a "Signing key" record is part of the chain, not a change to report
         }
 
         var keyText = keys.Count == 1 ? $"key {keys[0]}" : $"keys {string.Join(", ", keys)}";
