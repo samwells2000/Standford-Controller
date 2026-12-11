@@ -441,8 +441,9 @@ public class SimulatorTests
         Send(simulator, "SSLO 1,0.5");
         Send(simulator, "SPLO 1,1");
         Assert.Equal("+0.50", Ask(simulator, "LOFF?1"));
-        Send(simulator, "SPLO 1,1", 10); // 1.0 V + 4.9 V is over 6 V
-        Assert.Equal("+0.50", Ask(simulator, "LOFF?1"));
+        Send(simulator, "SPLO 1,1"); // 1.0 V + 4.9 V is still within 6 V
+        Send(simulator, "SPLO 1,1", 10); // 1.5 V + 4.9 V is not
+        Assert.Equal("+1.00", Ask(simulator, "LOFF?1"));
     }
 
     [Fact]
