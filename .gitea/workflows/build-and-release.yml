@@ -96,11 +96,17 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install a virtual display for the smoke test
+      # The .NET SDK needs ICU (it aborts at start-up without it), which Gitea's runner image leaves out;
+      # the package is named after its version (libicu74 on Ubuntu 24.04), so take whichever one apt offers.
+      - name: Install ICU, and a virtual display for the smoke test
         run: |
+          set -eu
           SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo"
           $SUDO apt-get update -qq
-          $SUDO apt-get install -y -qq --no-install-recommends xvfb xauth libice6 libsm6 libfontconfig1
+          icu=$(apt-cache search --names-only '^libicu[0-9]+$' | cut -d' ' -f1 | sort -V | tail -1)
+          [ -n "$icu" ] || { echo "No libicu package found"; exit 1; }
+          echo "Installing $icu"
+          $SUDO apt-get install -y -qq --no-install-recommends "$icu" xvfb xauth libice6 libsm6 libfontconfig1
 
       - name: Build
         run: dotnet build StanfordController.sln --configuration Release -p:Version=${VERSION}
