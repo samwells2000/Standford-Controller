@@ -1,0 +1,72 @@
+name: Mirror GitHub releases
+
+# Gitea reads only .gitea/workflows once that folder exists, so the GitHub workflows in .github/workflows
+# (Windows builds, gh release ...) are not run on this mirror.
+#
+# This Gitea repository is a pull mirror of github.com/samwells2000/Standford-Controller. GitHub builds, tests
+# and publishes every release (see .github/workflows/build-and-release.yml); this workflow gives each v1.0.N tag
+# the same release on Gitea, with the same title, notes and files:
+#   Tempo.exe, Tempo-Portable.exe, Tempo-linux-x64, Tempo-Portable-linux-x64, Tempo-<version>-linux-x64.tar.gz,
+#   tempo-dg645_<version>_amd64.deb, PKGBUILD, Tempo-Quick-Reference.pdf, Tempo-Reference.md, SHA256SUMS.txt
+# The files are copied, not rebuilt, so they are exactly the ones that passed the GitHub tests, and every
+# download is checked against GitHub's SHA-256 before it is uploaded here.
+#
+# It runs:
+#   - when the mirror sync brings in a new v* tag;
+#   - every hour, as a backstop in case a sync does not start workflows, or a run failed;
+#   - by hand (Actions → Mirror GitHub releases → Run workflow), to copy one tag or backfill older releases.
+# Every run only fills in what is missing, so overlapping runs are harmless.
+#
+# Token: the automatic Actions token is used. If your Gitea does not let it write releases, create an access
+# token with the write:repository scope and save it as the repository secret RELEASE_TOKEN.
+# If the GitHub repository ever becomes private, also save a GitHub token that can read it as UPSTREAM_TOKEN.
+on:
+  push:
+    tags: ["v*"]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Copy only this tag, e.g. v1.0.70 (leave empty to check the newest releases)"
+        required: false
+        default: ""
+      limit:
+        description: "How many of the newest GitHub releases to check when no tag is given (about 350 MB each)"
+        required: false
+        default: "5"
+
+concurrency:
+  group: mirror-releases
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: Copy releases from GitHub
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out the mirror script
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .gitea/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Make sure Python 3 is available
+        run: |
+          if command -v python3 >/dev/null 2>&1; then python3 --version; exit 0; fi
+          SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo"
+          $SUDO apt-get update -qq
+          $SUDO apt-get install -y -qq --no-install-recommends python3 ca-certificates
+          python3 --version
+
+      - name: Mirror releases
+        env:
+          GITEA_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          UPSTREAM_TOKEN: ${{ secrets.UPSTREAM_TOKEN }}
+          UPSTREAM_REPO: ${{ vars.UPSTREAM_REPO || 'samwells2000/Standford-Controller' }}
+          # A tag push copies just that tag; a manual run uses its inputs; the hourly run checks the newest five.
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          LIMIT: ${{ inputs.limit || '5' }}
+        run: python3 .gitea/scripts/mirror_releases.py
