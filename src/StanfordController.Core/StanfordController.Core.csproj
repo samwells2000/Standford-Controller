@@ -7,7 +7,7 @@
 
   <ItemGroup>
     <!-- Encrypts the audit trail signing key with the user's Windows login (see Audit/AuditSigningKey.cs). -->
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>
