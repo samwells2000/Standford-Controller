@@ -14,6 +14,12 @@ name: Build and release
 #   Tempo-Quick-Reference.pdf            two-sided quick reference card for new users
 #   Tempo-Reference.md                   complete reference: every window, control, setting, DG645 command, type and
 #                                        member, generated from the source by tools/reference/generate.py
+#   Tempo-Verification-Record.md         every requirement (docs/quality/REQUIREMENTS.md) with the result of each test
+#                                        that verifies it, on Windows and Linux, in this build
+#   Tempo-Test-Results.zip               the test results (TRX) and code coverage (Cobertura) of both platforms
+#   Tempo-Dependencies.md                every third-party package and any known vulnerabilities
+# A release is published only if every job passes, including the Quality job (traceability and dependency checks);
+# see docs/quality/QUALITY-PLAN.md, Release.
 # Versions are 1.0.<number of commits on main>, so the Gitea mirror (.gitea/workflows/build-and-release.yml),
 # which builds the same commits independently, gives every commit the same version and tag as GitHub does.
 # Branch pushes are not built on their own: a branch with a pull request is built once for the pull request
@@ -76,8 +82,21 @@ jobs:
       - name: Build
         run: dotnet build StanfordController.sln --configuration Release -p:Version=${{ env.VERSION }}
 
+      # The results and coverage are kept with the release as the record of verification (docs/quality).
       - name: Test
-        run: dotnet test tests/StanfordController.Tests --configuration Release --no-build --logger "console;verbosity=normal"
+        run: >-
+          dotnet test tests/StanfordController.Tests --configuration Release --no-build
+          --logger "console;verbosity=normal" --logger "trx;LogFileName=tests-windows.trx"
+          --results-directory TestResults --collect "Code Coverage;Format=cobertura"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-windows
+          path: TestResults/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Publish
         shell: pwsh
@@ -168,7 +187,19 @@ jobs:
         run: dotnet build StanfordController.sln --configuration Release -p:Version=${VERSION}
 
       - name: Test
-        run: dotnet test tests/StanfordController.Tests --configuration Release --no-build --logger "console;verbosity=normal"
+        run: >-
+          dotnet test tests/StanfordController.Tests --configuration Release --no-build
+          --logger "console;verbosity=normal" --logger "trx;LogFileName=tests-linux.trx"
+          --results-directory TestResults --collect "Code Coverage;Format=cobertura"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-linux
+          path: TestResults/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Publish
         run: |
@@ -251,9 +282,51 @@ jobs:
           path: dist/Tempo-Reference.md
           if-no-files-found: error
 
+  quality:
+    name: Quality
+    # The controls of docs/quality/QUALITY-PLAN.md that are not tests: every requirement is traced to tests that
+    # exist, and no third-party package has a known vulnerability of high or critical severity.
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - name: Check traceability
+        run: python3 tools/quality/check_traceability.py
+
+      - name: Check dependencies
+        run: |
+          set -euo pipefail
+          dotnet restore StanfordController.sln
+          dotnet list StanfordController.sln package --include-transitive --format json > "${RUNNER_TEMP}/packages.json"
+          dotnet list StanfordController.sln package --include-transitive --vulnerable --format json > "${RUNNER_TEMP}/vulnerable.json"
+          python3 tools/quality/check_dependencies.py --packages "${RUNNER_TEMP}/packages.json" \
+            --vulnerable "${RUNNER_TEMP}/vulnerable.json" --out dist/Tempo-Dependencies.md --version "${VERSION}"
+
+      - name: Upload the dependency list
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: quality
+          path: dist/Tempo-Dependencies.md
+          if-no-files-found: ignore
+
   release:
     name: Publish GitHub Release
-    needs: [version, windows, linux, reference]
+    needs: [version, windows, linux, reference, quality]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -262,6 +335,9 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
 
     steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
       - name: Download the Windows programs
         uses: actions/download-artifact@v8
         with:
@@ -280,6 +356,26 @@ jobs:
           name: reference
           path: dist
 
+      - name: Download the dependency list
+        uses: actions/download-artifact@v8
+        with:
+          name: quality
+          path: dist
+
+      - name: Download the test results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: test-results-*
+          path: test-results
+
+      # Fails, and so stops the release, unless every test named in docs/quality/REQUIREMENTS.md ran and passed.
+      - name: Write the verification record
+        run: |
+          set -euo pipefail
+          python3 tools/quality/check_traceability.py --trx "test-results/**/*.trx" \
+            --out dist/Tempo-Verification-Record.md --version "${VERSION}" --commit "${GITHUB_SHA}"
+          (cd test-results && zip -qr ../dist/Tempo-Test-Results.zip .)
+
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -287,7 +383,9 @@ jobs:
           set -euo pipefail
           cd dist
           chmod +x Tempo-linux-x64 Tempo-Portable-linux-x64
-          sha256sum Tempo-linux-x64 Tempo-Portable-linux-x64 Tempo.exe Tempo-Portable.exe Tempo-*.tar.gz tempo-dg645_* PKGBUILD Tempo-Quick-Reference.pdf Tempo-Reference.md > SHA256SUMS.txt
+          sha256sum Tempo-linux-x64 Tempo-Portable-linux-x64 Tempo.exe Tempo-Portable.exe Tempo-*.tar.gz tempo-dg645_* PKGBUILD \
+            Tempo-Quick-Reference.pdf Tempo-Reference.md Tempo-Verification-Record.md Tempo-Test-Results.zip Tempo-Dependencies.md \
+            > SHA256SUMS.txt
           cat SHA256SUMS.txt
           cat > notes.md <<NOTES
           | Download | For |
@@ -300,12 +398,17 @@ jobs:
           | **Tempo-linux-x64** / **Tempo-Portable-linux-x64** | The bare Linux program (\`chmod +x\` after downloading). |
           | **Tempo-Quick-Reference.pdf** | Two-sided quick reference card for new users (print double-sided). |
           | **Tempo-Reference.md** | Complete reference for this release: every window, control, setting, DG645 command and code member. |
+          | **Tempo-Verification-Record.md** | Every requirement with the result of the tests that verify it, on Windows and Linux. |
+          | **Tempo-Test-Results.zip** | The test results and code coverage of this build. |
+          | **Tempo-Dependencies.md** | Every third-party component and any known vulnerabilities. |
 
-          SHA256SUMS.txt lists the checksum of every file.
+          SHA256SUMS.txt lists the checksum of every file. Before relying on this release for work, carry out the
+          site validation in docs/quality/SITE-VALIDATION.md.
           NOTES
           gh release create "v${VERSION}" Tempo.exe Tempo-Portable.exe Tempo-linux-x64 Tempo-Portable-linux-x64 \
             "Tempo-${VERSION}-linux-x64.tar.gz" "tempo-dg645_${VERSION}_amd64.deb" PKGBUILD \
-            Tempo-Quick-Reference.pdf Tempo-Reference.md SHA256SUMS.txt \
+            Tempo-Quick-Reference.pdf Tempo-Reference.md \
+            Tempo-Verification-Record.md Tempo-Test-Results.zip Tempo-Dependencies.md SHA256SUMS.txt \
             --repo "${GITHUB_REPOSITORY}" \
             --target "${GITHUB_SHA}" \
             --title "Tempo ${VERSION}" \

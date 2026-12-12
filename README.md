@@ -26,6 +26,7 @@ Get the program from the [latest release](../../releases/latest):
 | `Tempo-linux-x64`, `Tempo-Portable-linux-x64` | The bare Linux program, normal and portable (`chmod +x` after downloading). |
 | **`Tempo-Quick-Reference.pdf`** | A two-sided quick reference card for new users, on one sheet of A4. Print it double-sided at actual size. In the program, **Help ▸ Quick reference card (PDF)** opens it in your web browser. |
 | **`Tempo-Reference.md`** | The complete reference for that release: every window, control, setting, DG645 command, class and method, with tags and cross-references. Generated from the source by `tools/reference/generate.py`. |
+| `Tempo-Verification-Record.md`, `Tempo-Test-Results.zip`, `Tempo-Dependencies.md` | The quality records of that release: every requirement with the result of its tests, the test results and code coverage, and every third-party component. See [Quality](#quality). |
 
 Each program is a single self-contained file: the .NET runtime, the Avalonia user interface, the
 renderer and the fonts are all inside, so there is nothing else to install. Windows SmartScreen may ask
@@ -114,6 +115,22 @@ The audit trail: every change with its old and new values, the reason given, and
   sheet. If the PDFs are not there yet, run the **Fetch DG645 manuals** workflow from the Actions tab
   (or `scripts\Download-Manuals.ps1`).
 
+## Quality
+
+Tempo is developed under a documented quality plan so that labs with an **ISO 9001:2015** quality management
+system can use it as controlled software (following ISO/IEC/IEEE 90003, the guide to ISO 9001 for software). ISO 9001
+certifies an organisation, not a program; [`docs/quality/`](docs/quality/README.md) maps each clause to what Tempo
+provides and what stays with your own system.
+
+* [Quality plan](docs/quality/QUALITY-PLAN.md): life cycle, document control, records, release criteria, suppliers.
+* [Requirements and traceability](docs/quality/REQUIREMENTS.md): every requirement with the tests that verify it,
+  checked on every build.
+* [Risk register](docs/quality/RISK-REGISTER.md), [nonconformity and corrective action](docs/quality/NONCONFORMITY.md).
+* [Site validation protocol](docs/quality/SITE-VALIDATION.md): the installation and operational qualification to
+  carry out on your own DG645 before relying on a release, with a record form.
+
+Report a problem with the **Nonconformity or bug** issue form, and propose a change with **Change request**.
+
 > **Model number.** Stanford Research Systems' Ethernet-controlled delay generator is the **DG645**
 > (there is no "DG465"). The older DG535 has no Ethernet interface.
 
@@ -146,6 +163,8 @@ binding error. CI runs it on Windows, and on Linux (under a virtual X display).
 | `tests/StanfordController.Tests` | Unit tests, simulator tests, real-socket tests and checks of the user guide. |
 | `packaging/` | Linux desktop entry, install script, Debian package and Arch PKGBUILD builders. |
 | `docs/` | User guide, command reference and official documents. |
+| `docs/quality/` | Quality plan, requirements and traceability, risk register, nonconformity procedure, site validation. |
+| `tools/quality/` | The traceability and dependency checks run by the build. |
 | `.github/workflows/` | CI/release and manual-download workflows. |
 
 ## How releases are made
@@ -153,10 +172,14 @@ binding error. CI runs it on Windows, and on Linux (under a virtual X display).
 [`.github/workflows/build-and-release.yml`](.github/workflows/build-and-release.yml) runs for every pull
 request and every push to `main`, on Windows and Linux: it builds, runs the tests,
 publishes the normal and portable single-file programs, runs the UI smoke test on each, on Linux builds
-the `.deb`, tarball and `PKGBUILD`. The programs are attached to each run as artifacts for 3 days.
+the `.deb`, tarball and `PKGBUILD`. A Quality job checks that every requirement is traced to tests that exist
+(`tools/quality/check_traceability.py`) and that no package has a known high or critical vulnerability
+(`tools/quality/check_dependencies.py`). The programs are attached to each run as artifacts for 3 days.
 The Linux job can run on your own Ubuntu server instead of GitHub's machines: see
 [docs/SELF-HOSTED-RUNNER.md](docs/SELF-HOSTED-RUNNER.md).
 
-On every push to **`main`** it also creates a GitHub Release named `v1.0.<run number>` with all of the
-files above and a `SHA256SUMS.txt`. The newest Windows program is always at
+On every push to **`main`** it also creates a GitHub Release named `v1.0.<number of commits on main>` with all of the
+files above and a `SHA256SUMS.txt`, but only once every job has passed. Before publishing it writes the
+verification record from both platforms' test results and stops if any test named in the requirements did not
+run and pass. The newest Windows program is always at
 `releases/latest/download/Tempo.exe`.
