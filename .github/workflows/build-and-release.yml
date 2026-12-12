@@ -14,6 +14,8 @@ name: Build and release
 #   Tempo-Quick-Reference.pdf            two-sided quick reference card for new users
 #   Tempo-Reference.md                   complete reference: every window, control, setting, DG645 command, type and
 #                                        member, generated from the source by tools/reference/generate.py
+# Versions are 1.0.<number of commits on main>, so the Gitea mirror (.gitea/workflows/build-and-release.yml),
+# which builds the same commits independently, gives every commit the same version and tag as GitHub does.
 # Branch pushes are not built on their own: a branch with a pull request is built once for the pull request
 # rather than twice (once for the push and again for the pull request), which halves the build minutes.
 on:
@@ -34,12 +36,32 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
-  VERSION: 1.0.${{ github.run_number }}
 
 jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the whole history, to count the commits
+
+      - name: Work out the version
+        id: version
+        run: |
+          version="1.0.$(git rev-list --count HEAD)"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Version ${version}"
+
   windows:
     name: Windows
+    needs: version
     runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     timeout-minutes: 30
 
     steps:
@@ -114,10 +136,13 @@ jobs:
 
   linux:
     name: Linux
+    needs: version
     # Your own Ubuntu server (docs/SELF-HOSTED-RUNNER.md) when the repository variable LINUX_RUNNER is
     # self-hosted, otherwise GitHub's. With the variable unset nothing changes, so it is safe to switch back.
     runs-on: ${{ vars.LINUX_RUNNER == 'self-hosted' && fromJSON('["self-hosted", "Linux", "X64", "tempo"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
 
     steps:
       - name: Check out
@@ -196,7 +221,10 @@ jobs:
   reference:
     name: Reference
     # Generated on every build so a change that breaks the generator shows up in the pull request, not at release time.
+    needs: version
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -225,11 +253,13 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [windows, linux, reference]
+    needs: [version, windows, linux, reference]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
 
     steps:
       - name: Download the Windows programs

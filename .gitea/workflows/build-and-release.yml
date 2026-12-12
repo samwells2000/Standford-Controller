@@ -1,0 +1,210 @@
+name: Build and release
+
+# Gitea reads only .gitea/workflows once that folder exists, so the GitHub workflows in .github/workflows
+# (which need a Windows runner) are not run on this mirror.
+#
+# This builds every commit on main on Gitea's own Ubuntu runner, independently of GitHub, and publishes it as a
+# Gitea release with the same files as the GitHub release:
+#   Tempo.exe, Tempo-Portable.exe          Windows, cross-compiled on Linux (icon, manifest and version included)
+#   Tempo-linux-x64, Tempo-Portable-linux-x64, Tempo-<version>-linux-x64.tar.gz, tempo-dg645_<version>_amd64.deb
+#   PKGBUILD                               downloads the tarball from this Gitea release
+#   Tempo-Quick-Reference.pdf, Tempo-Reference.md, SHA256SUMS.txt
+# The tests and the Linux UI smoke test run as on GitHub. The Windows UI smoke test cannot run without a Windows
+# runner; the build checks that Tempo.exe is a Windows GUI program instead.
+#
+# Versions are 1.0.<number of commits on main>, worked out the same way on GitHub, so a commit gets the same
+# version and tag (v1.0.N) on both. If GitHub has already tagged the commit, the Gitea release uses that tag.
+#
+# It runs:
+#   - when a mirror sync brings in new commits on main;
+#   - every hour, as a backstop: it only builds if the newest commit on main has no Gitea release yet;
+#   - by hand (Actions → Build and release → Run workflow).
+#
+# Token: the automatic Actions token is used. If your Gitea does not let it write releases, create an access
+# token with the write:repository scope and save it as the repository secret RELEASE_TOKEN.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  check:
+    name: Check for a release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
+      build: ${{ steps.release.outputs.build }}
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the whole history, to count the commits
+
+      - name: Work out the version
+        id: version
+        run: |
+          version="1.0.$(git rev-list --count HEAD)"
+          sha="$(git rev-parse HEAD)"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "Commit ${sha} is version ${version}"
+
+      - name: Make sure Python 3 is available
+        run: |
+          if command -v python3 >/dev/null 2>&1; then exit 0; fi
+          SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo"
+          $SUDO apt-get update -qq && $SUDO apt-get install -y -qq --no-install-recommends python3 ca-certificates
+
+      - name: Is it released already?
+        id: release
+        env:
+          GITEA_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: python3 .gitea/scripts/gitea_release.py check --tag "v${{ steps.version.outputs.version }}" --sha "${{ steps.version.outputs.sha }}"
+
+  build:
+    name: Build, test and release
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      SHA: ${{ needs.check.outputs.sha }}
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install a virtual display for the smoke test
+        run: |
+          SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo"
+          $SUDO apt-get update -qq
+          $SUDO apt-get install -y -qq --no-install-recommends xvfb xauth libice6 libsm6 libfontconfig1
+
+      - name: Build
+        run: dotnet build StanfordController.sln --configuration Release -p:Version=${VERSION}
+
+      - name: Test
+        run: dotnet test tests/StanfordController.Tests --configuration Release --no-build --logger "console;verbosity=normal"
+
+      - name: Publish
+        run: |
+          set -euo pipefail
+          app=src/StanfordController.App
+          dotnet publish $app --configuration Release --runtime linux-x64 --output publish/linux -p:Version=${VERSION}
+          dotnet publish $app --configuration Release --runtime linux-x64 --output publish/linux-portable -p:Version=${VERSION} -p:PortableBuild=true
+          dotnet publish $app --configuration Release --runtime win-x64 --output publish/windows -p:Version=${VERSION}
+          dotnet publish $app --configuration Release --runtime win-x64 --output publish/windows-portable -p:Version=${VERSION} -p:PortableBuild=true
+          for folder in publish/linux publish/linux-portable; do
+            ls -la "$folder"; [ "$(ls "$folder")" = "Tempo" ] || { echo "Expected $folder to contain only Tempo"; exit 1; }
+          done
+          for folder in publish/windows publish/windows-portable; do
+            ls -la "$folder"; [ "$(ls "$folder")" = "Tempo.exe" ] || { echo "Expected $folder to contain only Tempo.exe"; exit 1; }
+          done
+          mkdir dist
+          install -m755 publish/linux/Tempo dist/Tempo-linux-x64
+          install -m755 publish/linux-portable/Tempo dist/Tempo-Portable-linux-x64
+          install -m644 publish/windows/Tempo.exe dist/Tempo.exe
+          install -m644 publish/windows-portable/Tempo.exe dist/Tempo-Portable.exe
+          install -m644 docs/Tempo-Quick-Reference.pdf dist/Tempo-Quick-Reference.pdf
+
+      # Without a Windows runner the Windows programs cannot be started, so check what can be checked on Linux:
+      # each is a 64-bit Windows GUI program (not a console one) carrying its icon and version resources.
+      - name: Check the Windows programs
+        run: |
+          python3 - dist/Tempo.exe dist/Tempo-Portable.exe <<'PY'
+          import struct, sys
+          for path in sys.argv[1:]:
+              data = open(path, "rb").read()
+              pe = struct.unpack_from("<I", data, 0x3C)[0]
+              assert data[pe:pe + 4] == b"PE\0\0", f"{path}: not a PE file"
+              machine, sections, _, _, _, optional_size, _ = struct.unpack_from("<HHIIIHH", data, pe + 4)
+              optional = pe + 24
+              magic, = struct.unpack_from("<H", data, optional)
+              subsystem, = struct.unpack_from("<H", data, optional + 68)
+              names = [data[optional + optional_size + 40 * i:][:8].rstrip(b"\0") for i in range(sections)]
+              problems = []
+              if machine != 0x8664 or magic != 0x20B: problems.append("not a 64-bit x86 program")
+              if subsystem != 2: problems.append(f"subsystem {subsystem}, not a Windows GUI program (2)")
+              if b".rsrc" not in names: problems.append("no resources (icon, manifest, version)")
+              if problems:
+                  sys.exit(f"{path}: " + "; ".join(problems))
+              print(f"{path}: 64-bit Windows GUI program with resources, {len(data):,} bytes")
+          PY
+
+      - name: UI smoke test
+        run: |
+          set -euo pipefail
+          status=0
+          timeout 300 xvfb-run -a -s "-screen 0 1600x1000x24" dist/Tempo-linux-x64 --smoke-test "$RUNNER_TEMP/smoke-test" || status=$?
+          cat "$RUNNER_TEMP/smoke-test/smoke-test.log" || true
+          [ "$status" -eq 0 ] || { echo "The smoke test failed with exit code $status"; exit 1; }
+          timeout 300 dist/Tempo-Portable-linux-x64 --smoke-test "$RUNNER_TEMP/smoke-test-portable" --headless
+          grep -q 'portable build: True' "$RUNNER_TEMP/smoke-test-portable/smoke-test.log" || { echo "The portable binary does not run as the portable build"; exit 1; }
+
+      - name: Build Debian package, tarball and Arch PKGBUILD
+        env:
+          # The PKGBUILD downloads the tarball from this Gitea release, whose checksum it carries.
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          packaging/linux/build-packages.sh "${VERSION}" publish/linux/Tempo dist
+          dpkg-deb --info "dist/tempo-dg645_${VERSION}_amd64.deb"
+
+      - name: Generate the reference
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet -r tools/reference/requirements.txt
+          python3 tools/reference/generate.py --out dist/Tempo-Reference.md \
+            --link-base "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/src/commit/${SHA}/" \
+            --version "${VERSION}" --commit "${SHA}"
+
+      - name: Publish the Gitea release
+        env:
+          GITEA_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          files="Tempo.exe Tempo-Portable.exe Tempo-linux-x64 Tempo-Portable-linux-x64 Tempo-${VERSION}-linux-x64.tar.gz tempo-dg645_${VERSION}_amd64.deb PKGBUILD Tempo-Quick-Reference.pdf Tempo-Reference.md"
+          sha256sum $files > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          cat > notes.md <<NOTES
+          | Download | For |
+          | --- | --- |
+          | **Tempo.exe** | Windows 10 and 11. Keeps instruments and setups in %APPDATA%\\Tempo. |
+          | **Tempo-Portable.exe** | Windows, from a USB stick or shared folder. Keeps everything in a Tempo-data folder beside it. |
+          | **tempo-dg645_${VERSION}_amd64.deb** | Debian and Ubuntu: \`sudo apt install ./tempo-dg645_${VERSION}_amd64.deb\` |
+          | **PKGBUILD** | Arch Linux: put it in an empty folder and run \`makepkg -si\` |
+          | **Tempo-${VERSION}-linux-x64.tar.gz** | Any x86-64 Linux desktop: unpack, then \`./install.sh\` or run \`./tempo-dg645\` |
+          | **Tempo-linux-x64** / **Tempo-Portable-linux-x64** | The bare Linux program (\`chmod +x\` after downloading). |
+          | **Tempo-Quick-Reference.pdf** | Two-sided quick reference card for new users (print double-sided). |
+          | **Tempo-Reference.md** | Complete reference for this release: every window, control, setting, DG645 command and code member. |
+
+          SHA256SUMS.txt lists the checksum of every file.
+
+          Built on Gitea from commit ${SHA}. The Windows programs were cross-compiled on Linux; the tests and the
+          Linux UI smoke test passed, but the Windows UI smoke test only runs on GitHub.
+          NOTES
+          python3 ../.gitea/scripts/gitea_release.py publish --tag "v${VERSION}" --sha "${SHA}" \
+            --title "Tempo ${VERSION}" --notes notes.md $files SHA256SUMS.txt
