@@ -9,6 +9,8 @@ name: Build and release
 #   Tempo-linux-x64, Tempo-Portable-linux-x64, Tempo-<version>-linux-x64.tar.gz, tempo-dg645_<version>_amd64.deb
 #   PKGBUILD                               downloads the tarball from this Gitea release
 #   Tempo-Quick-Reference.pdf, Tempo-Reference.md, SHA256SUMS.txt
+#   Tempo-Verification-Record.md, Tempo-Test-Results.zip, Tempo-Dependencies.md   the evidence of verification
+#                                        (docs/quality/QUALITY-PLAN.md), from this build's Linux test run
 # The tests and the Linux UI smoke test run as on GitHub. The Windows UI smoke test cannot run without a Windows
 # runner; the build checks that Tempo.exe is a Windows GUI program instead.
 #
@@ -108,11 +110,26 @@ jobs:
           echo "Installing $icu"
           $SUDO apt-get install -y -qq --no-install-recommends "$icu" xvfb xauth libice6 libsm6 libfontconfig1
 
+      - name: Check traceability
+        run: python3 tools/quality/check_traceability.py
+
       - name: Build
         run: dotnet build StanfordController.sln --configuration Release -p:Version=${VERSION}
 
       - name: Test
-        run: dotnet test tests/StanfordController.Tests --configuration Release --no-build --logger "console;verbosity=normal"
+        run: >-
+          dotnet test tests/StanfordController.Tests --configuration Release --no-build
+          --logger "console;verbosity=normal" --logger "trx;LogFileName=tests-linux.trx"
+          --results-directory TestResults --collect "Code Coverage;Format=cobertura"
+
+      - name: Check dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          dotnet list StanfordController.sln package --include-transitive --format json > "${RUNNER_TEMP}/packages.json"
+          dotnet list StanfordController.sln package --include-transitive --vulnerable --format json > "${RUNNER_TEMP}/vulnerable.json"
+          python3 tools/quality/check_dependencies.py --packages "${RUNNER_TEMP}/packages.json" \
+            --vulnerable "${RUNNER_TEMP}/vulnerable.json" --out dist/Tempo-Dependencies.md --version "${VERSION}"
 
       - name: Publish
         run: |
@@ -128,7 +145,7 @@ jobs:
           for folder in publish/windows publish/windows-portable; do
             ls -la "$folder"; [ "$(ls "$folder")" = "Tempo.exe" ] || { echo "Expected $folder to contain only Tempo.exe"; exit 1; }
           done
-          mkdir dist
+          mkdir -p dist
           install -m755 publish/linux/Tempo dist/Tempo-linux-x64
           install -m755 publish/linux-portable/Tempo dist/Tempo-Portable-linux-x64
           install -m644 publish/windows/Tempo.exe dist/Tempo.exe
@@ -186,13 +203,21 @@ jobs:
             --link-base "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/src/commit/${SHA}/" \
             --version "${VERSION}" --commit "${SHA}"
 
+      # Fails, and so stops the release, unless every test named in docs/quality/REQUIREMENTS.md ran and passed.
+      - name: Write the verification record
+        run: |
+          set -euo pipefail
+          python3 tools/quality/check_traceability.py --trx "TestResults/**/*.trx" \
+            --out dist/Tempo-Verification-Record.md --version "${VERSION}" --commit "${SHA}"
+          python3 -c "import shutil; shutil.make_archive('dist/Tempo-Test-Results', 'zip', 'TestResults')"
+
       - name: Publish the Gitea release
         env:
           GITEA_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
           set -euo pipefail
           cd dist
-          files="Tempo.exe Tempo-Portable.exe Tempo-linux-x64 Tempo-Portable-linux-x64 Tempo-${VERSION}-linux-x64.tar.gz tempo-dg645_${VERSION}_amd64.deb PKGBUILD Tempo-Quick-Reference.pdf Tempo-Reference.md"
+          files="Tempo.exe Tempo-Portable.exe Tempo-linux-x64 Tempo-Portable-linux-x64 Tempo-${VERSION}-linux-x64.tar.gz tempo-dg645_${VERSION}_amd64.deb PKGBUILD Tempo-Quick-Reference.pdf Tempo-Reference.md Tempo-Verification-Record.md Tempo-Test-Results.zip Tempo-Dependencies.md"
           sha256sum $files > SHA256SUMS.txt
           cat SHA256SUMS.txt
           cat > notes.md <<NOTES
@@ -206,8 +231,12 @@ jobs:
           | **Tempo-linux-x64** / **Tempo-Portable-linux-x64** | The bare Linux program (\`chmod +x\` after downloading). |
           | **Tempo-Quick-Reference.pdf** | Two-sided quick reference card for new users (print double-sided). |
           | **Tempo-Reference.md** | Complete reference for this release: every window, control, setting, DG645 command and code member. |
+          | **Tempo-Verification-Record.md** | Every requirement with the result of the tests that verify it (Linux). |
+          | **Tempo-Test-Results.zip** | The test results and code coverage of this build. |
+          | **Tempo-Dependencies.md** | Every third-party component and any known vulnerabilities. |
 
-          SHA256SUMS.txt lists the checksum of every file.
+          SHA256SUMS.txt lists the checksum of every file. Before relying on this release for work, carry out the
+          site validation in docs/quality/SITE-VALIDATION.md.
 
           Built on Gitea from commit ${SHA}. The Windows programs were cross-compiled on Linux; the tests and the
           Linux UI smoke test passed, but the Windows UI smoke test only runs on GitHub.

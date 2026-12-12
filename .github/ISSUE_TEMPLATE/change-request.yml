@@ -1,0 +1,29 @@
+name: Change request
+description: Ask for a new feature or a change to how Tempo behaves.
+title: "[Change] "
+labels: ["change request"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What is needed, and why
+      description: The task you are trying to do and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: How we will know it is done
+      description: What Tempo should do when this is finished. These become the requirement and its tests.
+    validations:
+      required: true
+  - type: textarea
+    id: affects
+    attributes:
+      label: What it affects
+      description: Pages, settings, files or existing requirements (REQ-xxx-nn) that change. Say if it changes what is sent to the instrument or what is recorded in the audit trail.
+  - type: markdown
+    attributes:
+      value: |
+        **For the maintainer**: record the decision (accepted, declined, deferred) and the reason in a comment.
+        If accepted, the pull request updates docs/quality/REQUIREMENTS.md and, for a Critical requirement, the risk register.

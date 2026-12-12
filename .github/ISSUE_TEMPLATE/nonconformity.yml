@@ -1,0 +1,56 @@
+name: Nonconformity or bug
+description: Tempo does not do what the user guide, the requirements or the release notes say, or a site validation step failed.
+title: "[Nonconformity] "
+labels: ["nonconformity"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is the record of the nonconformity (docs/quality/NONCONFORMITY.md). Please do not delete it.
+        If a wrong timing or level may have reached an instrument, say so below: that makes it Critical.
+  - type: input
+    id: version
+    attributes:
+      label: Tempo version
+      description: Help ▸ About Tempo, for example 1.0.142. Say whether it came from GitHub or the Gitea mirror.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Computer and instrument
+      description: Operating system, and the DG645's firmware version if an instrument was involved (or "demo instrument").
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened
+      description: Quote the user guide, a requirement ID (REQ-xxx-nn) or a site validation step (OQ-nn) if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Steps to make it happen again, and what you saw. Attach the communication log (View ▸ Communication log) if it helps.
+    validations:
+      required: true
+  - type: checkboxes
+    id: impact
+    attributes:
+      label: Impact
+      options:
+        - label: A wrong timing or level may have reached an instrument without Tempo showing it.
+        - label: An audit trail record may be missing, wrong, or altered without the integrity check finding it.
+        - label: Work had to be stopped or repeated.
+  - type: textarea
+    id: containment
+    attributes:
+      label: What you have done so far
+      description: For example, stopped using this release, went back to an earlier one, checked the instrument by hand.
+  - type: markdown
+    attributes:
+      value: |
+        **For the maintainer**, in comments: severity label and containment; root cause; correction (pull request);
+        corrective action (regression test and requirement, risk register change); release that fixed it; verification.

@@ -1,0 +1,9 @@
+# The maintainer reviews and approves every change (docs/quality/QUALITY-PLAN.md, Roles).
+# With branch protection requiring review from code owners, a pull request cannot be merged without this approval.
+*                       @samwells2000
+
+# Quality documents and the release workflows: changes here change how Tempo is controlled.
+/docs/quality/          @samwells2000
+/tools/quality/         @samwells2000
+/.github/workflows/     @samwells2000
+/.gitea/                @samwells2000
