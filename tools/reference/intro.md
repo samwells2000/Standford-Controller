@@ -140,7 +140,7 @@ If the instrument's firmware does not have a command, the client marks it unsupp
 | Main window: menus, alerts, instrument list, status bar | [Main window](#ui-mainwindow) | [`MainViewModel`](#t-presentation-mainviewmodel) |
 | Instrument page: header and command bar | [Instrument page](#ui-instrumentpage) | [`InstrumentItemViewModel`](#t-presentation-instrumentitemviewmodel) |
 | Page tabs and communication log | [Instrument session](#ui-sessionview) | [`InstrumentSessionViewModel`](#t-presentation-instrumentsessionviewmodel) |
-| Delays page | [Delays](#ui-delaysview) | [`ChannelDelayViewModel`](#t-presentation-channeldelayviewmodel), [`PulseViewModel`](#t-presentation-pulseviewmodel) |
+| Delays page | [Delays](#ui-delaysview) | [`ChannelDelayViewModel`](#t-presentation-channeldelayviewmodel) |
 | Outputs page | [Outputs](#ui-outputsview) | [`OutputViewModel`](#t-presentation-outputviewmodel) |
 | Trigger page | [Trigger](#ui-triggerview) | [`TriggerViewModel`](#t-presentation-triggerviewmodel) |
 | Burst page | [Burst](#ui-burstview) | [`BurstViewModel`](#t-presentation-burstviewmodel) |

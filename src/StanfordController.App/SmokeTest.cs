@@ -587,7 +587,7 @@ internal sealed class SmokeTest
     }
 
     /// <summary>
-    /// Pulses set by start and width, Undo and Redo, zooming and measuring on the timing diagram, the list of changes
+    /// Undo and Redo, zooming and measuring on the timing diagram, the list of changes
     /// shown before a setup is applied, and a delay scan.
     /// </summary>
     private async Task CheckEditingToolsAsync(InstrumentItemViewModel item)
@@ -603,33 +603,17 @@ internal sealed class SmokeTest
         tabs.SelectedIndex = 0;
         await IdleAsync();
 
-        // A pulse typed as a start and a width sets both of its channels.
-        var ef = session.Pulses.Single(p => p.Output == Dg645Output.EF);
-        ef.StartText = "3 us";
-        await ((AsyncRelayCommand)ef.CommitStartCommand).ExecuteAsync();
-        ef.WidthText = "1.5 us";
-        await ((AsyncRelayCommand)ef.CommitWidthCommand).ExecuteAsync();
-        var e = session.Channels.Single(c => c.Channel == Dg645Channel.E);
+        // A new width for F, typed as its delay after E.
         var f = session.Channels.Single(c => c.Channel == Dg645Channel.F);
-        Check(e.ReadingText == "T0 + 3 µs" && f.ReadingText == "E + 1.5 µs" && ef.EndText == "T0 + 4.5 µs",
-            $"Setting the EF pulse to start at 3 µs, 1.5 µs wide gave E = {e.ReadingText}, F = {f.ReadingText}.");
+        f.DelayText = "1.5 us";
+        await ((AsyncRelayCommand)f.CommitCommand).ExecuteAsync();
+        Check(f.ReadingText == "E + 1.5 µs", $"Setting F's delay to 1.5 µs gave F = {f.ReadingText}.");
 
         var page = (Control)tabs.SelectedContent!;
         var viewer = page.GetVisualDescendants().OfType<ScrollViewer>().First();
-        var pulsesHeader = page.GetVisualDescendants().OfType<HeaderedContentControl>().First(h => h.Header as string == "Pulses");
-        foreach (var theme in new[] { AppTheme.Light, AppTheme.Dark })
-        {
-            _viewModel.Theme = theme;
-            await IdleAsync();
-            viewer.Offset = new Vector(0, Math.Max(0, pulsesHeader.TranslatePoint(default, viewer.Content as Visual ?? viewer)?.Y - 8 ?? 0));
-            await IdleAsync();
-            Capture(_window, "100-delays-pulses" + (theme == AppTheme.Dark ? "-dark" : string.Empty));
-        }
-
-        _viewModel.Theme = AppTheme.Light;
 
         // Edit ▸ Undo takes the width back, and Redo makes it again.
-        Check(session.UndoMenuText == "_Undo EF pulse", $"The Edit menu should offer to undo the EF pulse, not \"{session.UndoMenuText}\".");
+        Check(session.UndoMenuText == "_Undo Delay F", $"The Edit menu should offer to undo Delay F, not \"{session.UndoMenuText}\".");
         _viewModel.UndoCommand.Execute(null);
         Check(await WaitAsync(() => f.ReadingText == "E + 1 µs"), $"Undo did not put F back to E + 1 µs (it is {f.ReadingText}).");
         _viewModel.RedoCommand.Execute(null);

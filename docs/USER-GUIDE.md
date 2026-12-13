@@ -263,7 +263,7 @@ The up and down buttons beside some fields step the value by its step size, whic
 
 **Edit ▸ Undo** (Ctrl+Z), or **Undo** on the command bar, takes back the last change Tempo made to the selected instrument by writing the old value again. **Edit ▸ Redo** (Ctrl+Y or Ctrl+Shift+Z) makes it again. The menu names the change, for example *Undo Delay A*, and hovering over **Undo** shows the value it goes back to.
 
-Everything you change on the pages can be undone: values, step buttons, choices and check boxes, output presets, [pulses](#pulses) (both channels at once), and a [delay scan](#delay-scans) that left a channel at its last value. Restoring or importing a setup, recalling from the instrument's memory and resetting are undone in one step too: Tempo puts back every setting as it was read just before.
+Everything you change on the pages can be undone: values, step buttons, choices and check boxes, output presets, and a [delay scan](#delay-scans) that left a channel at its last value. Restoring or importing a setup, recalling from the instrument's memory and resetting are undone in one step too: Tempo puts back every setting as it was read just before.
 
 Each instrument keeps its own list of the last 100 changes while it is connected; disconnecting clears it. Commands typed in the [Terminal](#terminal) and changes made at the front panel are not on the list. An undone change is recorded in the [audit trail](#audit-trail) as *Undone*, and a redone one as *Redone*, with the old and new values.
 
@@ -303,16 +303,6 @@ To set a delay, type it in **Delay** and press Enter. To make a channel follow a
 The **Label** column at the right of the table names each channel after what it drives, such as *Q-switch* or *Camera gate*. Click in it, type, and press Enter (or click elsewhere); Esc puts the previous label back, and clearing the text removes the label. A channel without a label shows a faint *Add label*.
 
 Labels belong to the instrument, not to its setup: they are written to the open configuration straight away, without **Save setup**, come back whenever the instrument connects, and are not changed by restoring, importing or recalling a setup. Each change is recorded in the [audit trail](#audit-trail). Resting the pointer on a channel's letter shows its label with its role, and the [All channels](#all-channels) page lists the labels of every connected instrument.
-
-### Pulses
-
-The **Pulses** table under the channel delays sets each output by when its pulse starts and how long it lasts, which is often simpler than working out two channel delays. Type a **Start** (from T0) or a **Width** and press Enter; **End** shows where the pulse then finishes.
-
-Tempo sets the two channels for you: the end channel (B, D, F or H) follows the start channel by the width, and the start channel keeps its reference and gets the delay that puts it at the start time. Typing a new start moves the whole pulse and keeps its width; typing a new width keeps the start. If the start channel was following the end channel, Tempo makes it follow T0 instead, because a channel cannot follow one that follows it. The **Channel delays** table above shows the result, and a note beside a pulse says when its end channel does not yet follow its start.
-
-**Example:** to make AB a 2.5 µs pulse starting 1 µs after T0, type `1 us` in AB's **Start** and `2.5 us` in its **Width**. Tempo sets A to T0 + 1 µs and B to A + 2.5 µs.
-
-A pulse change is one step for [Undo](#undo-and-redo), and each channel it changes is recorded in the audit trail.
 
 ### Timing diagram
 

@@ -17,6 +17,9 @@ public sealed class DelayScanViewModel : ObservableObject
     /// <summary>Most values one scan takes.</summary>
     public const int MaxValues = 10_000;
 
+    /// <summary>Longest delay the DG645 sets.</summary>
+    public const double MaxDelaySeconds = 2000;
+
     /// <summary>Shortest wait at each value.</summary>
     public const double MinDwellSeconds = 0.05;
 
@@ -203,9 +206,9 @@ public sealed class DelayScanViewModel : ObservableObject
             return false;
         }
 
-        if (Math.Abs(from) > PulseViewModel.MaxSeconds || Math.Abs(to) > PulseViewModel.MaxSeconds)
+        if (Math.Abs(from) > MaxDelaySeconds || Math.Abs(to) > MaxDelaySeconds)
         {
-            error = $"From and To must be within {EngineeringUnits.Format(PulseViewModel.MaxSeconds, Quantity.Time)}.";
+            error = $"From and To must be within {EngineeringUnits.Format(MaxDelaySeconds, Quantity.Time)}.";
             return false;
         }
 
