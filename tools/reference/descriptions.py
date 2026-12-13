@@ -65,7 +65,6 @@ MEMBERS = {
     "ChannelDelayViewModel.AbsoluteText": "The channel's time from T0, following its chain of references.",
     "ChannelDelayViewModel.DelayText": "The delay from the reference channel, as typed (1.5 us, 250 ns, 1e-6).",
     "ChannelOverviewGroup.VisibleChannels": "This instrument's channels that match the search.",
-    "PulseViewModel.Name": "The output's name: AB, CD, EF or GH.",
     "OutputViewModel.Name": "The output's name: T0, AB, CD, EF or GH.",
     "OutputViewModel.LevelSummary": "The output's voltage when idle and during the pulse, worked out from amplitude, offset and polarity.",
     "DelayScanViewModel.StartCommand": "Starts stepping the chosen channel's delay through the range.",

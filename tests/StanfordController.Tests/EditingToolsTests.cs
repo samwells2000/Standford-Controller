@@ -10,7 +10,7 @@ using StanfordController.Presentation.ViewModels;
 
 namespace StanfordController.Tests;
 
-/// <summary>Undo and redo, pulses set by start and width, previews before replacing settings, and delay scans.</summary>
+/// <summary>Undo and redo, previews before replacing settings, and delay scans.</summary>
 public sealed class EditingToolsTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "sc-tests-" + Guid.NewGuid().ToString("N"));
@@ -160,95 +160,6 @@ public sealed class EditingToolsTests : IDisposable
 
         var order = InstrumentSessionViewModel.OrderWithoutLoops(targets, references).Select(t => t.Channel).ToList();
         Assert.Equal([Dg645Channel.A, Dg645Channel.B], order);
-    }
-
-    // ---- Pulses ----
-
-    [Fact]
-    public async Task APulseIsSetByItsStartAndWidth()
-    {
-        var (session, simulator, audit, _) = await CreateSessionAsync();
-        var ab = session.Pulses.Single(p => p.Output == Dg645Output.AB);
-
-        ab.StartText = "1 us";
-        await ((AsyncRelayCommand)ab.CommitStartCommand).ExecuteAsync();
-        ab.WidthText = "2.5us";
-        await ((AsyncRelayCommand)ab.CommitWidthCommand).ExecuteAsync();
-
-        Assert.Equal("0,+0.000001000000", Query(simulator, "DLAY?2"));
-        Assert.Equal("2,+0.000002500000", Query(simulator, "DLAY?3"));
-        Assert.Equal("1 µs", ab.StartText);
-        Assert.Equal("2.5 µs", ab.WidthText);
-        Assert.Equal("T0 + 3.5 µs", ab.EndText);
-        Assert.False(ab.HasNote);
-
-        // Moving the start keeps the width.
-        ab.StartText = "4 us";
-        await ((AsyncRelayCommand)ab.CommitStartCommand).ExecuteAsync();
-        Assert.Equal("T0 + 6.5 µs", ab.EndText);
-        Assert.Equal("2.5 µs", ab.WidthText);
-
-        // One undo puts both channels back.
-        Assert.Equal("_Undo AB pulse", session.UndoMenuText);
-        await UndoAsync(session);
-        Assert.Equal("0,+0.000001000000", Query(simulator, "DLAY?2"));
-        Assert.Equal("1 µs", ab.StartText);
-
-        var records = await RecordsAsync(audit);
-        Assert.Contains(records, r => r is { Action: AuditActions.Changed, Setting: "Delay B", NewValue: "A + 2.5 µs" }
-                                      && r.Details!.StartsWith("AB pulse set to start at T0 + 1 µs, 2.5 µs wide", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task APulseWhoseStartFollowsItsEndIsSetWithoutALoop()
-    {
-        var (session, simulator, _, _) = await CreateSessionAsync();
-
-        // A follows B, 1 µs after it, so the pulse ends before it starts.
-        simulator.Process("DLAY 3,0,0.000003;DLAY 2,3,0.000001");
-        await session.RefreshAllAsync();
-        var ab = session.Pulses.Single(p => p.Output == Dg645Output.AB);
-        Assert.Equal("4 µs", ab.StartText);
-        Assert.True(ab.HasNote);
-        Assert.Contains("No pulse", ab.Note);
-
-        Assert.True(await ab.SetAsync(2e-6, 500e-9));
-        Assert.Null(ab.Error);
-        Assert.Equal("0,+0.000002000000", Query(simulator, "DLAY?2"));
-        Assert.Equal("2,+0.000000500000", Query(simulator, "DLAY?3"));
-        Assert.Equal("0", Query(simulator, "LERR?"));
-    }
-
-    [Fact]
-    public async Task APulseKeepsTheStartChannelsReference()
-    {
-        var (session, simulator, _, _) = await CreateSessionAsync();
-        simulator.Process("DLAY 4,0,0.000001");
-        await session.RefreshAllAsync();
-        var ef = session.Pulses.Single(p => p.Output == Dg645Output.EF);
-
-        // E follows C (at 1 µs): a start of 3 µs makes E = C + 2 µs.
-        simulator.Process("DLAY 6,4,0");
-        await session.RefreshAllAsync();
-        Assert.True(await ef.SetAsync(3e-6, 1e-6));
-        Assert.Equal("4,+0.000002000000", Query(simulator, "DLAY?6"));
-        Assert.Equal("6,+0.000001000000", Query(simulator, "DLAY?7"));
-
-        // A start before C's time cannot follow C, so E is referenced to T0.
-        Assert.True(await ef.SetAsync(500e-9, 1e-6));
-        Assert.Equal("0,+0.000000500000", Query(simulator, "DLAY?6"));
-    }
-
-    [Fact]
-    public async Task APulseRejectsTextThatIsNotATime()
-    {
-        var (session, _, _, _) = await CreateSessionAsync();
-        var cd = session.Pulses.Single(p => p.Output == Dg645Output.CD);
-        cd.WidthText = "soon";
-        await ((AsyncRelayCommand)cd.CommitWidthCommand).ExecuteAsync();
-        Assert.True(cd.HasError);
-        Assert.StartsWith("\"soon\" is not a time", cd.Error);
-        Assert.False(session.CanUndo);
     }
 
     // ---- Previews ----

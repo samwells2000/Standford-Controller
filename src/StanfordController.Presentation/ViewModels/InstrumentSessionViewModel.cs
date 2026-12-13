@@ -94,7 +94,6 @@ public sealed class InstrumentSessionViewModel : ObservableObject, IInstrumentCo
         }
 
         Outputs = Dg645Names.Outputs.Select(o => new OutputViewModel(this, o)).ToList();
-        Pulses = Outputs.Where(o => o.Output != Dg645Output.T0).Select(o => new PulseViewModel(this, o.Output)).ToList();
         Trigger = new TriggerViewModel(this);
         Burst = new BurstViewModel(this);
         Status = new StatusViewModel(this);
@@ -183,9 +182,6 @@ public sealed class InstrumentSessionViewModel : ObservableObject, IInstrumentCo
     public InterfaceViewModel Interface { get; }
 
     public TerminalViewModel Terminal { get; }
-
-    /// <summary>The AB, CD, EF and GH pulses, edited as a start time and a width.</summary>
-    public IReadOnlyList<PulseViewModel> Pulses { get; }
 
     public DelayScanViewModel Scan { get; }
 
@@ -840,10 +836,6 @@ public sealed class InstrumentSessionViewModel : ObservableObject, IInstrumentCo
         }
 
         Timing = pulses;
-        foreach (var pulse in Pulses)
-        {
-            pulse.Update();
-        }
 
         foreach (var output in Outputs)
         {
